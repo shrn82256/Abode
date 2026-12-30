@@ -1,0 +1,4 @@
+> Task :app:verifyLive FAILED
+Execution failed for task ':app:verifyLive'.
+> Live requires ABODE_TUYA_APP_KEY, ABODE_TUYA_APP_SECRET and ABODE_TUYA_SECURITY_AAR (matching security-algorithm.aar) in ignored abode.local.properties. See README.md.
+BUILD FAILED in 841ms

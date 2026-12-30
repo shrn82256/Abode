@@ -1,0 +1,5 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/abode_background" android:textColor="@color/abode_house"
+    android:gravity="center" android:textSize="15sp" android:padding="12dp"
+    android:text="@string/abode_name" android:drawableStart="@drawable/abode_notification"/>

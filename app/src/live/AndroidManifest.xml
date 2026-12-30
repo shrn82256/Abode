@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <application android:name="abode.LiveApplication" tools:replace="android:name">
+        <!-- The default provider reads account storage before consent and SDK.init. -->
+        <provider android:name="com.thingclips.smart.optimus.sdk.ThingOptimusProvider"
+            tools:node="remove" />
+        <meta-data android:name="THING_SMART_APPKEY" android:value="${tuyaKey}"/>
+        <meta-data android:name="THING_SMART_SECRET" android:value="${tuyaSecret}"/>
+    </application>
+</manifest>

@@ -1,0 +1,3 @@
+Aligned libandroidx.graphics.path.so
+Aligned libdatastore_shared_counter.so
+Checked 2 libraries, 0 failures

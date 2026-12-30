@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="abode.PairingFailureTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-30T21:52:28.498Z" hostname="localhost" time="0.016">
+  <properties/>
+  <testcase name="timeoutPointsSlowBlinkToApWithoutChangingRouter" classname="abode.PairingFailureTest" time="0.001"/>
+  <testcase name="bindingRestrictionIsSeparateFromTimeout" classname="abode.PairingFailureTest" time="0.0"/>
+  <testcase name="frequencyGuidanceSeparatesPhoneBandFromDeviceSupport" classname="abode.PairingFailureTest" time="0.0"/>
+  <testcase name="anotherOperationCannotReportAnActivationTimeout" classname="abode.PairingFailureTest" time="0.0"/>
+  <testcase name="apPreparationIsHomeBoundShortLivedAndConsumedOnce" classname="abode.PairingFailureTest" time="0.0"/>
+  <testcase name="activationTimeoutExplainsRecovery" classname="abode.PairingFailureTest" time="0.013"/>
+  <testcase name="wifiStepsSurviveTimeoutWithoutClaimingSuccess" classname="abode.PairingFailureTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

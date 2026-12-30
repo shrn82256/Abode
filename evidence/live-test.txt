@@ -1,0 +1,10 @@
+> Task :app:connectedLiveDebugAndroidTest
+Starting 8 tests on Abode(AVD) - 16
+Finished 8 tests on Abode(AVD) - 16
+> Task :app:connectedDemoDebugAndroidTest
+Starting 23 tests on Abode(AVD) - 16
+> Task :app:connectedDemoDebugAndroidTest
+Finished 26 tests on Abode(AVD) - 16
+BUILD SUCCESSFUL in 1m 58s
+176 actionable tasks: 35 executed, 141 up-to-date
+0 errors, 56 warnings

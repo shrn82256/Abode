@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="abode_name" translatable="false">Abode</string>
+    <color name="abode_background">#043335</color>
+    <color name="abode_house">#FAFFF9</color>
+    <color name="abode_switch">#C6FA82</color>
+</resources>

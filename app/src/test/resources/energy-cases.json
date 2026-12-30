@@ -1,0 +1,87 @@
+{
+  "demoOnly": true,
+  "zone": "Asia/Kolkata",
+  "cases": [
+    {
+      "id": "units",
+      "scale": 3,
+      "unit": "kWh",
+      "raw": 1250,
+      "expectedKWh": 1.25
+    },
+    {
+      "id": "watts",
+      "scale": 1,
+      "unit": "W",
+      "raw": 19840,
+      "expectedW": 1984
+    },
+    {
+      "id": "events",
+      "incrementalWh": [
+        {
+          "id": "a",
+          "value": 100
+        },
+        {
+          "id": "a",
+          "value": 100
+        },
+        {
+          "id": "b",
+          "value": 100
+        }
+      ],
+      "expectedKWh": 0.2
+    },
+    {
+      "id": "midnight",
+      "eventUTC": "2026-12-30T18:30:00Z",
+      "expectedDay": "2026-12-31"
+    },
+    {
+      "id": "reset",
+      "counterKWh": [
+        9.8,
+        10,
+        0.05,
+        0.12
+      ],
+      "expectedQuality": "incomplete",
+      "knownWithinSegmentsKWh": 0.27
+    },
+    {
+      "id": "missing-bucket",
+      "intervalKWh": [
+        0.6,
+        null,
+        0,
+        0.3
+      ],
+      "coveredKWh": 0.9,
+      "expectedQuality": "incomplete"
+    },
+    {
+      "id": "tariff",
+      "measuredKWh": 4.82,
+      "exampleRateInrPerKWh": 8,
+      "expectedEstimateInr": 38.56
+    },
+    {
+      "id": "overlap",
+      "dailyKWh": 1.5,
+      "samePeriodInTwoPartsKWh": [
+        0.65,
+        0.85
+      ],
+      "expectedKWh": 1.5
+    },
+    {
+      "id": "unknown",
+      "watts": null,
+      "relay": null,
+      "online": false,
+      "expectedState": "unknown"
+    }
+  ]
+}

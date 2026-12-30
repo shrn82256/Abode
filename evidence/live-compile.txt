@@ -1,0 +1,11 @@
+> Task :app:verifyLive
+> Task :app:checkLiveDebugDuplicateClasses UP-TO-DATE
+> Task :app:mergeExtDexLiveDebug UP-TO-DATE
+> Task :app:mergeLiveDebugNativeLibs UP-TO-DATE
+> Task :app:compileLiveDebugKotlin
+> Task :app:testLiveDebugUnitTest
+> Task :app:assembleLiveDebug
+> Task :app:mergeExtDexLiveDebugAndroidTest UP-TO-DATE
+> Task :app:lintLiveDebug
+BUILD SUCCESSFUL in 1m 58s
+176 actionable tasks: 35 executed, 141 up-to-date

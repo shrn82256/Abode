@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "demoOnly": true,
+  "displayName": "My home",
+  "homeTimeZone": "Asia/Kolkata",
+  "snapshotLocal": "2026-12-30T20:36:00+05:30",
+  "scope": "Synthetic. Device roles, loads, capabilities, and readings here are examples only.",
+  "heating": [
+    {
+      "id": "bath",
+      "name": "Bathroom Geyser",
+      "plugAmps": 16,
+      "relay": true,
+      "watts": 1984,
+      "todayKWh": 2.74,
+      "sevenDaysKWh": 16.8,
+      "thirtyDaysKWh": 68.14
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen Geyser",
+      "plugAmps": 16,
+      "relay": false,
+      "watts": 0,
+      "todayKWh": 1.36,
+      "sevenDaysKWh": 8.3,
+      "thirtyDaysKWh": 35.28
+    },
+    {
+      "id": "heater",
+      "name": "Room Heater",
+      "plugAmps": 16,
+      "relay": false,
+      "watts": 0,
+      "todayKWh": 0.72,
+      "sevenDaysKWh": 6.3,
+      "thirtyDaysKWh": 23.2
+    }
+  ],
+  "boards": [
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "channels": [
+        {
+          "channel": 1,
+          "label": "Ceiling 1",
+          "hidden": false,
+          "on": true
+        },
+        {
+          "channel": 2,
+          "label": "Ceiling 2",
+          "hidden": false,
+          "on": false
+        },
+        {
+          "channel": 3,
+          "label": "Cove",
+          "hidden": false,
+          "on": true
+        },
+        {
+          "channel": 4,
+          "label": "Switch 4",
+          "hidden": true,
+          "on": false
+        }
+      ]
+    },
+    {
+      "id": "kitchen-board",
+      "name": "Kitchen",
+      "channels": [
+        {
+          "channel": 1,
+          "label": "Sink",
+          "hidden": false,
+          "on": false
+        },
+        {
+          "channel": 2,
+          "label": "Ceiling",
+          "hidden": false,
+          "on": true
+        },
+        {
+          "channel": 3,
+          "label": "Switch 3",
+          "hidden": true,
+          "on": false
+        },
+        {
+          "channel": 4,
+          "label": "Counter",
+          "hidden": false,
+          "on": false
+        }
+      ]
+    }
+  ],
+  "otherPlugs": [
+    {
+      "id": "other-0",
+      "name": "Bedroom Repellent",
+      "plugAmps": 6,
+      "relay": true
+    },
+    {
+      "id": "other-1",
+      "name": "Study Repellent",
+      "plugAmps": 6,
+      "relay": false
+    },
+    {
+      "id": "other-2",
+      "name": "Living Room Repellent",
+      "plugAmps": 6,
+      "relay": true
+    },
+    {
+      "id": "other-3",
+      "name": "Desk Plug",
+      "plugAmps": null,
+      "relay": false
+    }
+  ],
+  "balcony": {
+    "name": "Balcony Lights",
+    "id": "balcony",
+    "relay": true,
+    "rules": [
+      {
+        "event": "sunset",
+        "offsetMin": 0,
+        "set": "on",
+        "days": "daily"
+      },
+      {
+        "event": "sunrise",
+        "offsetMin": 0,
+        "set": "off",
+        "days": "daily"
+      }
+    ]
+  },
+  "lighting": {
+    "id": "flower",
+    "name": "Flower Lamp",
+    "members": [
+      {
+        "id": "bulb-0",
+        "name": "Flower Lamp Top",
+        "relay": true,
+        "mode": "warm-white",
+        "brightnessPercent": 45,
+        "demoRGB": true,
+        "hideIndividualCard": true
+      },
+      {
+        "id": "bulb-1",
+        "name": "Flower Lamp Left",
+        "relay": true,
+        "mode": "warm-white",
+        "brightnessPercent": 45,
+        "demoRGB": true,
+        "hideIndividualCard": true
+      },
+      {
+        "id": "bulb-2",
+        "name": "Flower Lamp Right",
+        "relay": true,
+        "mode": "warm-white",
+        "brightnessPercent": 45,
+        "demoRGB": true,
+        "hideIndividualCard": true
+      }
+    ],
+    "sceneOrder": [
+      "Top",
+      "Left",
+      "Right"
+    ],
+    "presets": {
+      "Read": [
+        [
+          "neutral-white",
+          85
+        ],
+        [
+          "neutral-white",
+          70
+        ],
+        [
+          "neutral-white",
+          70
+        ]
+      ],
+      "Sunset": [
+        [
+          "pink",
+          50
+        ],
+        [
+          "warm-white",
+          25
+        ],
+        [
+          "coral",
+          35
+        ]
+      ],
+      "Sleep": [
+        [
+          "off",
+          0
+        ],
+        [
+          "warm-white",
+          5
+        ],
+        [
+          "off",
+          0
+        ]
+      ]
+    }
+  },
+  "sumChecks": {
+    "heatingW": 1984,
+    "todayKWh": 4.82,
+    "sevenDaysKWh": 31.4,
+    "thirtyDaysKWh": 126.62
+  },
+  "scenarioOverrides": [
+    {
+      "label": "offline-last-on",
+      "id": "bath",
+      "online": false,
+      "relay": null,
+      "lastReportedRelay": true,
+      "watts": null
+    },
+    {
+      "label": "idle",
+      "id": "bath",
+      "online": true,
+      "relay": true,
+      "watts": 0
+    },
+    {
+      "label": "mixed-bulbs",
+      "id": "bulb-1",
+      "demoRGB": false
+    }
+  ]
+}

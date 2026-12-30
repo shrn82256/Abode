@@ -1,0 +1,10 @@
+Aligned libBleLib.so
+Aligned libCHIPController.so
+Aligned libThingSmartLink.so
+Aligned libandroidx.graphics.path.so
+Aligned libc++_shared.so
+Aligned libdatastore_shared_counter.so
+Aligned libnetwork-android.so
+Aligned libthing_security.so
+Aligned libthingmmkv.so
+Checked 9 libraries, 0 failures

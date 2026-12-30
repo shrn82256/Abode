@@ -1,0 +1,33 @@
+# Local credentials, private SDK components and machine-specific build files.
+abode.local.properties
+local.properties
+**/security-algorithm*.aar
+Android_SDK*.zip
+Android_SDK*.tar.gz
+security-algorithm*.tar.gz
+**/*.jks
+**/*.keystore
+**/keystore.properties
+**/signing.properties
+**/google-services.json
+**/private-diagnostics/
+.env
+.env.*
+!.env.example
+.gradle/
+.kotlin/
+.tools/
+.ovis/
+.idea/
+**/build/
+*.iml
+.DS_Store
+*.aar
+*.apk
+*.aab
+dist/
+# Design packages and earlier screenshots, kept on the development machine only.
+/handoff/
+/evidence/full/
+/evidence/ui/
+/evidence/screens/

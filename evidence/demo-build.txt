@@ -1,0 +1,5 @@
+> Task :app:testDemoDebugUnitTest
+> Task :app:assembleDemoDebug UP-TO-DATE
+> Task :app:lintDemoDebug
+BUILD SUCCESSFUL in 1m 58s
+176 actionable tasks: 35 executed, 141 up-to-date

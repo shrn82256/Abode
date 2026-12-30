@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <application android:name="abode.AbodeApp" android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:label="@string/abode_name"
+        android:icon="@mipmap/abode_launcher" android:roundIcon="@mipmap/abode_launcher_round"
+        android:resizeableActivity="true" android:supportsRtl="true" android:usesCleartextTraffic="false"
+        android:theme="@style/Theme.Abode" tools:replace="android:allowBackup,android:theme,android:label,android:icon">
+        <activity android:name="abode.MainActivity" android:exported="true" android:theme="@style/Theme.Abode.Starting" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <receiver android:name="abode.HomeWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
+        </receiver>
+    </application>
+</manifest>

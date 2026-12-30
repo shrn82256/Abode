@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="abode.DiscoveryPanelTest" tests="8" failures="0" errors="0" skipped="0" time="13.743" timestamp="2026-12-30T21:53:02" hostname="localhost">
+  <properties>
+    <property name="device" value="Abode(AVD) - 16" />
+    <property name="flavor" value="live" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="hotspotDiscoveryWorksWithoutBluetoothAndAllowsRescan" classname="abode.DiscoveryPanelTest" time="2.074" />
+  <testcase name="startsOnEntryStopsOnPauseAndSelectsOnlyOnTap" classname="abode.DiscoveryPanelTest" time="1.677" />
+  <testcase name="optInEditorShowsHidesRestoresAndForgets" classname="abode.HomeWifiTest" time="2.271" />
+  <testcase name="encryptedDetailsStayWithinOneHome" classname="abode.HomeWifiTest" time="1.535" />
+  <testcase name="optimusCannotRegisterBeforeConsent" classname="abode.LivePackagingTest" time="1.227" />
+  <testcase name="freshInstallStaysAtConsentAfterRecreation" classname="abode.LivePackagingTest" time="1.315" />
+  <testcase name="sdkComponentsArePackagedWithoutStartingSdk" classname="abode.LivePackagingTest" time="1.601" />
+  <testcase name="delayedRegistrationHandsOffOnlyCurrentActivityOnce" classname="abode.LivePackagingTest" time="1.325" />
+</testsuite>
