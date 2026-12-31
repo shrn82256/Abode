@@ -40,6 +40,8 @@ MainActivity retains the single navigation host and adaptive insets. FeaturePage
 
 `Working` draws the spinner in toggles and power buttons. The view `Control.on` carries the last report while the state is PENDING. The Compose test clock freezes the animation, so captures show a short static arc.
 
+`AbodeGooeySwitch` is a Compose port of the MIT-licensed Gooey Toggle Switch. `Goo` computes the outline of the original's blur filter as a path, so it needs no blur or offscreen layer. `GooeySwitchTest` with `-e gooey yes` exports its frames in the original's colours for comparison.
+
 `abodePalette(dark, amoled, system, custom)` builds the whole palette and `scheme()` maps it onto Material roles. Accents are lightened or deepened until text reads at 4.5:1, so a raw custom colour may differ slightly from its hex value. The sunrise, sunset and lamp backdrops stay dark in every theme because they carry white text. The lamp preview takes `#RRGGBB@percent` per bulb, where `@0` means no light.
 
 ### Icons

@@ -251,25 +251,6 @@ private fun Pill(
 }
 
 @Composable
-private fun Lever(on: Boolean, busy: Boolean = false) {
-    val p = u.p
-    Box(
-        Modifier.size(36.dp, 22.dp)
-            .clip(CircleShape)
-            .background(if (on) p.active else p.track)
-            .padding(3.dp),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier.size(16.dp).background(if (on) p.onActive else Color.White, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (busy) Working(if (on) p.active else p.track, 12)
-        }
-    }
-}
-
-@Composable
 private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth()
@@ -299,6 +280,7 @@ private fun ItemRow(n: UiPart) {
     val s = u
     val p = s.p
     val on = n.value == "1"
+    val known = n.value.isNotEmpty() // The row's text names the state when there is no report.
     val two = n.kind in listOf("power", "rule", "visibility", "mini")
     val key = n.action.substringAfter(':')
     val m =
@@ -306,7 +288,8 @@ private fun ItemRow(n: UiPart) {
             .then(
                 when {
                     n.kind == "toggle" || n.kind == "switch" ->
-                        Modifier.toggleable(on, n.enabled, Role.Switch) { s.act(n.action) }
+                        if (!known) Modifier
+                        else Modifier.toggleable(on, n.enabled, Role.Switch) { s.act(n.action) }
                     !two -> Modifier.tap(s, n.action, n.enabled)
                     else -> Modifier
                 }
@@ -358,7 +341,7 @@ private fun ItemRow(n: UiPart) {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Lever(on)
+                    RowSwitch(on, p)
                 }
             "visibility" ->
                 Row(
@@ -372,13 +355,18 @@ private fun ItemRow(n: UiPart) {
                 }
             "toggle",
             "switch" ->
-                Box(
-                    Modifier.semantics {
-                        stateDescription = if (n.busy) "Pending" else if (on) "On" else "Off"
+                if (known)
+                    Box(
+                        Modifier.semantics {
+                            stateDescription = if (n.busy) "Pending" else if (on) "On" else "Off"
+                        }
+                    ) {
+                        RowSwitch(on, p, n.busy)
                     }
-                ) {
-                    Lever(on, n.busy)
-                }
+                else
+                    Box(Modifier.size(36.dp, 22.dp), contentAlignment = Alignment.Center) {
+                        if (n.busy) Working(p.dim, 18)
+                    }
             "check" ->
                 Box(
                     Modifier.size(22.dp)

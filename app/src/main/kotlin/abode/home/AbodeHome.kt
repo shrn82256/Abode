@@ -5,7 +5,6 @@ import abode.app.R
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -810,42 +809,15 @@ private fun WholeButton(b: Board, send: (HomeAction) -> Unit) {
 
 /** The one switch used by plugs, channels and heating. */
 @Composable
-private fun Toggle(c: Control, send: (HomeAction) -> Unit) {
-    val on = c.on
-    val busy = c.state == Relay.PENDING
-    Box(
-        Modifier.size(48.dp)
-            // A second tap while waiting must neither repeat the command nor reach the card.
-            .then(if (busy) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
-            .semantics {
-                contentDescription = c.spoken
-                if (busy) stateDescription = Relay.PENDING.label
-            }
-            .toggleable(value = on, enabled = c.ready, role = Role.Switch) {
-                send(HomeAction.Power(c.id, it))
-            },
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Box(
-            Modifier.size(36.dp, 22.dp)
-                .background(
-                    (if (on) p.active else p.track).copy(alpha = if (c.ready || busy) 1f else .45f),
-                    CircleShape,
-                )
-                .padding(3.dp),
-            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Box(
-                Modifier.size(16.dp)
-                    .shadow(1.dp, CircleShape)
-                    .background(if (on) p.onActive else Color.White, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (busy) Working(if (on) p.active else p.track, 12)
-            }
-        }
-    }
-}
+private fun Toggle(c: Control, send: (HomeAction) -> Unit) =
+    AbodeGooeySwitch(
+        checked = c.on,
+        onCheckedChange = { send(HomeAction.Power(c.id, it)) },
+        palette = p,
+        modifier = Modifier.semantics { contentDescription = c.spoken },
+        enabled = c.ready,
+        pending = c.state == Relay.PENDING,
+    )
 
 @Composable
 private fun ToggleRow(c: Control, plug: Boolean, send: (HomeAction) -> Unit) {

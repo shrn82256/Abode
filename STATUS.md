@@ -8,6 +8,12 @@ Version history and verification summary. Automated checks run on an offline And
 - Not verified: independent meter accuracy, data retention at Tuya, cloud schedules with the phone off, control over mobile data, TalkBack, right-to-left layouts, and vendor-specific colour palettes, hinges and pop-up windows.
 - An acknowledgement from Tuya is not a relay report. A relay report cannot confirm physical isolation.
 
+## Unreleased · Gooey switches
+
+- Every on/off switch uses one native Compose port of the Gooey Toggle Switch, in the app's own colours. Channel and bulb rows without a current report no longer draw a switch in the OFF position.
+- Frames matched the original in Chrome at the same animation times, and element bounds on 144 captured pages did not change. See `evidence/switch`.
+- 95 JVM test executions passed, 35 on demo and 60 on live. 37 demo emulator tests passed, and the window-resize, theme-capture and frame-capture tests passed separately. Lint reported zero errors. Not yet seen on a phone.
+
 ## 0.5.0 (17) · Heating cards and device icons
 
 - Heating cards show an icon, a toggle and the name. Power and kWh are on the device and Energy pages. Offline and unknown devices show a label instead of a toggle, and a conflicting power report stays on the card.

@@ -54,7 +54,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
         d: String = "",
         icon: String = "",
         tone: String = "",
-        on: Boolean = false,
+        on: Boolean? = false, // Null when there is no current report.
         enabled: Boolean = true,
         kind: String = "check",
         busy: Boolean = false,
@@ -68,7 +68,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
                 icon,
                 click(run),
                 tone,
-                if (on) "1" else "0",
+                if (on == null) "" else if (on) "1" else "0",
                 enabled = enabled,
                 busy = busy,
             )

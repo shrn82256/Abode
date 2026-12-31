@@ -284,7 +284,7 @@ internal fun LampPages(single: Control?) {
                                 d.status(m.now),
                                 look.icon,
                                 look.tone,
-                                d.current == true,
+                                d.current,
                                 d.current != null && d.key !in m.pending,
                                 "toggle",
                                 d.key in m.pending,

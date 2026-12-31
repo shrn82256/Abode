@@ -393,22 +393,6 @@ fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f))
-        Box(
-            Modifier.size(36.dp, 22.dp)
-                .background(
-                    if (value) LocalDesign.current.active else LocalDesign.current.track,
-                    CircleShape,
-                )
-                .padding(3.dp),
-            contentAlignment = if (value) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Box(
-                Modifier.size(16.dp)
-                    .background(
-                        if (value) LocalDesign.current.onActive else Color.White,
-                        CircleShape,
-                    )
-            )
-        }
+        RowSwitch(value, LocalDesign.current)
     }
 }

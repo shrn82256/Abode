@@ -354,7 +354,7 @@ internal fun Parts.board(items: List<Control>, m: HomeModel, open: (String, Stri
             if (on == null) item.status(m.now) else "",
             own?.icon.orEmpty(),
             own?.tone.orEmpty(),
-            on = on == true,
+            on = on,
             enabled = !busy && on != null && item.schema[item.relay]?.writable == true,
             kind = "switch",
             busy = busy,
