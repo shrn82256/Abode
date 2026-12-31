@@ -43,7 +43,7 @@ class DemoTest {
         waitText("1 new device")
         ui.onNodeWithText("View home").performScrollTo().performClick()
         ui.runOnIdle { provider.state.value = snapshot }
-        waitText("Heating today")
+        waitText("Energy today")
     }
 
     @Test
@@ -68,9 +68,24 @@ class DemoTest {
     }
 
     @Test
+    fun plugSwitchesOnWithOneTap() {
+        waitText("4.82")
+        val app = ui.activity.application as AbodeApp
+        fun geyser() = app.provider.state.value.controls.single { it.title == "Kitchen Geyser" }
+        val snapshot = app.provider.state.value
+        assertEquals(Kind.PLUG, geyser().kind)
+        assertEquals(false, geyser().last?.value)
+        ui.onNodeWithContentDescription("Kitchen Geyser").performScrollTo().performClick()
+        ui.waitUntil(5000) { geyser().last?.value == true }
+        ui.onNodeWithText("Switch on?").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Home settings").assertExists()
+        ui.runOnIdle { app.provider.state.value = snapshot }
+    }
+
+    @Test
     fun rangeSurvivesRecreation() {
-        waitText("Heating today")
-        ui.onNodeWithText("Heating today").performClick()
+        waitText("Energy today")
+        ui.onNodeWithText("Energy today").performClick()
         waitText("30 days")
         ui.onNodeWithText("30 days").performClick()
         waitText("126.62 kWh")
@@ -102,7 +117,7 @@ class DemoTest {
             provider.scenario("Normal")
             model.refresh()
             assertEquals(count + 1, provider.dispatchCount)
-            assertTrue(model.controls.first { it.key == c.key }.current(model.now) == true)
+            assertTrue(model.controls.first { it.key == c.key }.current == true)
             model.commandTimeoutMs = 10000
         }
     }

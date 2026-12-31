@@ -18,8 +18,7 @@ fun time(at: Long, zone: ZoneId) =
 fun Control.status(now: Long) =
     when {
         !online -> "Offline · unknown"
-        current(now) == true -> "On"
-        current(now) == false -> "Off"
-        last != null -> "Stale · unknown"
+        current == true -> "On"
+        current == false -> "Off"
         else -> "Unknown"
     }

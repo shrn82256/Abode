@@ -34,7 +34,7 @@ internal fun RulePages(initial: Control?) {
     var saving by rememberSaveable { mutableStateOf(false) }
     val editing = if (original.isEmpty()) "newrule" else "rule"
     val existing = rules.find { it.key == target && it.event == original }
-    val canStart = c != null && c.approved && !c.heating
+    val canStart = c != null && !c.heating
     val back: () -> Unit = {
         when (page) {
             "routines" -> leave()
@@ -115,19 +115,18 @@ internal fun RulePages(initial: Control?) {
                                         r.enabled ||
                                             device != null &&
                                                 !device.hidden &&
-                                                (!r.on || device.approved && !device.heating)
+                                                (!r.on || !device.heating)
                                     )
                                         m.saveRules(listOf(r.copy(enabled = !r.enabled)))
                                     else
                                         m.message =
-                                            "Review device access and visibility before enabling."
+                                            "Review device visibility and heating role before enabling."
                                 }
                             }
                     }
                     devices
                         .filter {
                             it.balcony &&
-                                it.approved &&
                                 !it.heating &&
                                 (initial == null || it.key == initial.key)
                         }
@@ -168,9 +167,10 @@ internal fun RulePages(initial: Control?) {
                     title("Lights & plugs")
                     panel {
                         devices.forEach { d ->
-                            choice(d.title, d.room, d.glyph, on = d.key == target) {
+                            val look = m.prefs.look(d)
+                            choice(d.title, d.room, look.icon, look.tone, on = d.key == target) {
                                 target = d.key
-                                if (d.heating || !d.approved) on = false
+                                if (d.heating) on = false
                                 if (d.heating) event = "18:00"
                             }
                         }
@@ -211,7 +211,7 @@ internal fun RulePages(initial: Control?) {
                         event.replaceFirstChar { it.uppercase() },
                         s.city.ifBlank { m.zone.id },
                         if (fixed) "Clock3" else if (event == "sunrise") "Sunrise" else "Sunset",
-                        "evening",
+                        if (fixed) "" else event,
                     )
                     if (fixed) {
                         if (original.isEmpty())
@@ -265,10 +265,12 @@ internal fun RulePages(initial: Control?) {
                 },
                 right = {
                     title("Device")
+                    val look = c?.let(m.prefs::look)
                     row(
                         c?.title ?: "Choose a visible device",
                         c?.room.orEmpty(),
-                        c?.glyph ?: "Plug",
+                        look?.icon ?: "Plug",
+                        look?.tone.orEmpty(),
                         enabled = original.isEmpty(),
                     ) {
                         page = "target"

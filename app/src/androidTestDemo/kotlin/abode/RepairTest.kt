@@ -4,6 +4,7 @@ package abode
 
 import abode.home.checks.verifyTimeoutIsolation
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -23,7 +24,7 @@ class RepairTest {
 
     @Before
     fun rememberHome() {
-        waitText("Heating today")
+        waitText("Energy today")
         original = model.session.value
     }
 
@@ -73,6 +74,37 @@ class RepairTest {
     }
 
     @Test
+    fun pendingSwitchShowsProgressAtItsReportedPosition() {
+        val m = model
+        val provider = m.api as Provider
+        val plug = original.controls.single { it.device == "other-0" }
+        val pending = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Pending")
+        try {
+            ui.runOnIdle {
+                provider.scenario("No report")
+                provider.state.value = original.copy(controls = listOf(plug))
+                m.commandTimeoutMs = 3000
+            }
+            waitText(plug.title)
+            val was = plug.last?.value == true
+            icon(plug.title)
+            ui.waitUntil(2000) { m.pending.isNotEmpty() }
+            val node = ui.onNodeWithContentDescription(plug.title)
+            node.assert(pending).assertIsNotEnabled()
+            if (was) node.assertIsOn() else node.assertIsOff()
+            ui.onNodeWithText("Pending").assertDoesNotExist()
+            ui.onNodeWithText(plug.title).performClick()
+            waitText("Controls")
+            ui.onNodeWithContentDescription("Power").assert(pending)
+            ui.onNodeWithText("Pending").assertDoesNotExist()
+            ui.waitUntil(6000) { m.pending.isEmpty() }
+            assertTrue(m.outcomes[plug.key]?.startsWith("Unconfirmed") == true)
+        } finally {
+            ui.runOnIdle { provider.scenario("Normal") }
+        }
+    }
+
+    @Test
     fun offTimeoutReleasesPlugBeforeSlowRefresh() {
         val m = model
         val provider = m.api as Provider
@@ -89,10 +121,10 @@ class RepairTest {
                 m.commandTimeoutMs = 650
             }
             ui.waitForIdle()
-            icon("Bathroom Geyser, On")
+            icon("Bathroom Geyser")
             ui.waitUntil(4000) { started.isCompleted }
             ui.waitForIdle()
-            ui.onNodeWithContentDescription("Bathroom Geyser, Pending").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Bathroom Geyser").assertIsEnabled()
             assertTrue(m.pending.isEmpty())
             assertTrue(m.outcomes["bath/1"]?.startsWith("Unconfirmed") == true)
             ui.runOnIdle {
@@ -109,7 +141,7 @@ class RepairTest {
                     )
             }
             ui.waitUntil(4000) { m.outcomes["bath/1"] == "Reported" }
-            ui.onNodeWithContentDescription("Bathroom Geyser, Off").assertExists()
+            ui.onNodeWithContentDescription("Bathroom Geyser").assertIsOff()
             assertTrue(m.failed.isEmpty())
             assertEquals(count + 1, provider.dispatchCount)
         } finally {
@@ -245,22 +277,92 @@ class RepairTest {
     }
 
     @Test
+    fun energyCardCountsEveryMeteredPlug() {
+        waitText("4.82")
+        val m = model
+        val s = m.session.value
+        val heater = s.controls.first { it.heating }
+        val appliance = heater.copy(device = "test-appliance", title = "Appliance", heating = false)
+        ui.runOnIdle { m.session.value = s.copy(controls = listOf(heater, appliance)) }
+        waitText("Energy today")
+        ui.waitUntil(5000) { m.metered.size == 2 && m.heaters.size == 1 }
+        ui.onNodeWithText("kWh from 1 of 2 plugs", substring = true).assertExists()
+        ui.runOnIdle { m.session.value = s.copy(controls = listOf(appliance)) }
+        ui.waitUntil(5000) { m.heaters.isEmpty() }
+        ui.onNodeWithTag("energyHero").assertExists()
+        ui.onNodeWithTag("heatingRows").assertDoesNotExist()
+        val switchOnly = s.controls.first { it.kind == Kind.PLUG && !it.metered }
+        ui.runOnIdle { m.session.value = s.copy(controls = listOf(switchOnly)) }
+        ui.waitUntil(5000) { m.metered.isEmpty() }
+        ui.onNodeWithTag("energyHero").assertDoesNotExist()
+        ui.runOnIdle { m.session.value = s }
+    }
+
+    @Test
+    fun wholePanelSwitchesVisibleChannelsWithOneCommand() {
+        waitText("4.82")
+        val m = model
+        val provider = m.api as Provider
+        val id = "whole:kitchen-board"
+        fun states() =
+            m.controls
+                .filter { it.device == "kitchen-board" }
+                .associate { it.relay to (it.current to it.hidden) }
+        val hidden = states().getValue("3").first
+        val button = hasContentDescription("Kitchen, all switches")
+        try {
+            ui.onNodeWithText("Kitchen").performScrollTo().performClick()
+            waitText("Control as one switch")
+            tap("Control as one switch")
+            ui.waitUntil(5000) { m.prefs[id] == "true" }
+            icon("Back")
+            waitText("Turn all off")
+            ui.onNodeWithContentDescription("Kitchen Counter").assertDoesNotExist()
+            var count = provider.dispatchCount
+            ui.onNode(button).performScrollTo().performClick()
+            waitText("Turn all on")
+            ui.waitUntil(5000) { m.pending.isEmpty() }
+            assertEquals(count + 1, provider.dispatchCount)
+            count = provider.dispatchCount
+            ui.onNode(button).performScrollTo().performClick()
+            waitText("3 of 3 on")
+            ui.waitUntil(5000) { m.pending.isEmpty() }
+            assertEquals(count + 1, provider.dispatchCount)
+            assertEquals(3, states().values.count { !it.second && it.first == true })
+            assertEquals(hidden, states().getValue("3").first)
+            assertTrue(m.outcomes.values.all { it == "Reported" })
+        } finally {
+            ui.runOnIdle { m.set(id, null) }
+        }
+    }
+
+    @Test
+    fun plugsStayVisibleTwoPerRow() {
+        waitText("4.82")
+        ui.onNodeWithText("Other plugs").performScrollTo().assertIsDisplayed()
+        val plugs = model.controls.filter { it.device.startsWith("other-") }.map { it.title }
+        val first = ui.onNodeWithText(plugs[0]).performScrollTo().getUnclippedBoundsInRoot()
+        val second = ui.onNodeWithText(plugs[1]).getUnclippedBoundsInRoot()
+        assertTrue(second.left > first.right)
+        assertTrue(second.top < first.bottom && first.top < second.bottom)
+    }
+
+    @Test
     fun realDashboardDispatchesByChannelAndOpensEditors() {
         waitText("4.82")
         val m = model
         icon("Kitchen Counter")
         ui.waitUntil(6000) { m.active.single { it.key == "kitchen-board/4" }.last?.value == true }
         assertTrue(m.controls.single { it.key == "kitchen-board/3" }.hidden)
-        tap("Other plugs (4)")
         waitText("Desk Plug")
         tap("Desk Plug")
         waitText("Countdown")
         icon("Back")
-        waitText("Heating today")
+        waitText("Energy today")
         tap("On at sunset")
         waitText("Automations")
         icon("Back")
-        waitText("Heating today")
+        waitText("Energy today")
         ui.onNodeWithContentDescription("Flower Lamp brightness")
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(63f) }
@@ -281,6 +383,12 @@ class RepairTest {
         waitText("Abode teal")
         tap("AMOLED")
         ui.waitUntil(5000) { m.prefs["theme"] == "AMOLED" }
+        ui.runOnIdle { m.change(mapOf("dynamic" to null, "accent" to null)) }
+        ui.waitUntil(5000) { "dynamic" !in m.prefs && "accent" !in m.prefs }
+        ui.onNodeWithText("Use system colour palette").assertIsOn() // The default.
+        tap("Use system colour palette")
+        ui.waitUntil(5000) { m.prefs["dynamic"] == "false" }
+        ui.onNodeWithText("Use system colour palette").assertIsOff()
         tap("Use system colour palette")
         ui.waitUntil(5000) { m.prefs["dynamic"] == "true" }
         ui.activityRule.scenario.recreate()
@@ -349,7 +457,7 @@ class RepairTest {
         ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Reading plug")
         tap("Kitchen")
         tap("Finish")
-        waitText("Heating today")
+        waitText("Energy today")
         ui.waitUntil(5000) {
             m.controls.any { it.device == id && it.title == "Reading plug" && it.room == "Kitchen" }
         }

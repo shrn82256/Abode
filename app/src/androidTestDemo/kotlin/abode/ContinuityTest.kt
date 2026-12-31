@@ -41,7 +41,7 @@ class ContinuityTest {
                 provider.scenario("No report")
                 m.commandTimeoutMs = 60000
             }
-            ui.onNodeWithContentDescription("Bathroom Geyser, On")
+            ui.onNodeWithContentDescription("Bathroom Geyser")
                 .performScrollTo()
                 .performClick()
             ui.waitUntil(5000) { provider.dispatchCount == count + 1 && m.pending.size == 1 }

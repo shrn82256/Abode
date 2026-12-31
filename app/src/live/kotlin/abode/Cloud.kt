@@ -1,7 +1,8 @@
-// SmartLife-owned solar and weekly scenes and the optional statistics service.
+// SmartLife-owned solar and weekly scenes and daily energy statistics.
 package abode
 
-import abode.app.BuildConfig
+import android.util.Log
+import com.thingclips.businessapiextensionkit.ThingSmartBusinessRequest
 import com.thingclips.smart.home.sdk.ThingHomeSdk as SDK
 import com.thingclips.smart.home.sdk.bean.HomeBean
 import com.thingclips.smart.home.sdk.bean.scene.*
@@ -9,10 +10,12 @@ import com.thingclips.smart.home.sdk.bean.scene.condition.rule.SunSetRiseRule
 import com.thingclips.smart.home.sdk.bean.scene.condition.rule.TimerRule
 import com.thingclips.smart.home.sdk.callback.IThingResultCallback
 import com.thingclips.smart.sdk.api.IThingDataCallback
-import java.lang.reflect.Modifier
 import java.time.*
 import java.time.format.DateTimeFormatter.BASIC_ISO_DATE
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 
 private suspend fun <T> scene(block: (IThingResultCallback<T>) -> Unit) =
     call<T>("Cloud rule") {
@@ -65,9 +68,7 @@ suspend fun deleteCloudRule(home: HomeBean, r: Rule) {
 }
 
 suspend fun saveCloudRule(home: HomeBean, c: Control, r: Rule, zone: ZoneId): Rule {
-    require(
-        r.key == c.key && (!r.enabled || !r.on || c.approved && !c.heating) && r.offset in -120..120
-    )
+    require(r.key == c.key && (!r.enabled || !r.on || !c.heating) && r.offset in -120..120)
     val api = SDK.getSceneManagerInstance()
     val existing = owned(home, r)
     if (!r.enabled) {
@@ -134,44 +135,72 @@ suspend fun saveCloudRule(home: HomeBean, c: Control, r: Rule, zone: ZoneId): Ru
     return result
 }
 
-// Tuya documents this optional helper but does not ship it in the base SDK.
-// Require the entitled class and owner-confirmed aggregation units before importing.
-suspend fun statistics(s: Session, zone: ZoneId, today: LocalDate): List<Bucket> {
-    val keys = s.controls.filter { it.spec("add_ele")?.numeric == true && it.kind == Kind.PLUG }
-    if (keys.isEmpty()) return emptyList()
-    if (BuildConfig.STATS_CLASS.isBlank() || BuildConfig.STATS_ZONE != zone.id)
-        error("Statistics not configured")
-    val helper = Class.forName(BuildConfig.STATS_CLASS)
-    val method = helper.methods.single { it.name == "getDayData" && it.parameterCount == 8 }
-    val receiver =
-        if (Modifier.isStatic(method.modifiers)) null else helper.getField("INSTANCE").get(null)
-    val start = today.minusMonths(1).withDayOfMonth(1)
-    return keys.flatMap { c ->
-        val dp = requireNotNull(c.spec("add_ele"))
-        val raw =
-            call<String>("Meter statistics") {
-                val callback =
-                    object : IThingDataCallback<String?> {
-                        override fun onSuccess(value: String?) {
-                            if (value == null) fail("empty") else ok(value)
-                        }
+// Checked against live hourly data on 31 December 2026. Tuya labels daily totals in India time.
+private val STATS_ZONE = ZoneId.of("Asia/Kolkata")
+private const val STATS_GAP_MS = 1200L
 
-                        override fun onError(code: String?, message: String?) = fail(code)
-                    }
-                val id =
-                    if (method.parameterTypes[1] == String::class.java) dp.id else dp.id.toInt()
-                method.invoke(
-                    receiver,
-                    c.device,
-                    id,
-                    "sum",
-                    start.format(BASIC_ISO_DATE),
-                    today.format(BASIC_ISO_DATE),
-                    2,
-                    true,
-                    callback,
-                )
-            }
-        parseStatistics(raw, s.scope, c.key, start, today, zone, BuildConfig.STATS_UNIT, dp.scale)
+/** Repeat a request Tuya refused only because another one was too recent. */
+internal suspend fun <T> spaced(
+    attempts: Int = 3,
+    gap: Long = STATS_GAP_MS,
+    retrying: () -> Unit = { Log.w("Abode", "Statistics request was rate limited. Trying again.") },
+    request: suspend () -> T,
+): T {
+    repeat(attempts - 1) {
+        try {
+            return request()
+        } catch (e: VendorError) {
+            if (e.code != "FREQUENCY_LIMIT_ERROR") throw e
+            retrying()
+            delay(gap * (it + 1))
+        }
     }
+    return request()
 }
+
+/** Measured kWh per day from Tuya's cloud. One failing plug does not hide the others. */
+suspend fun statistics(s: Session, zone: ZoneId, today: LocalDate): List<Bucket> {
+    val plugs = s.controls.filter { it.spec("add_ele")?.numeric == true && it.kind == Kind.PLUG }
+    if (plugs.isEmpty()) return emptyList()
+    if (zone != STATS_ZONE) error("Statistics day boundaries are verified only for $STATS_ZONE")
+    val start = today.minusMonths(1).withDayOfMonth(1)
+    val results =
+        plugs.mapIndexed { i, c ->
+            if (i > 0) delay(STATS_GAP_MS)
+            try {
+                val raw = spaced { dailyEnergy(c, start, today) }
+                val now = parseStatistics(raw, s.scope, c.key, start, today, zone, "kWh", 0)
+                Result.success(now)
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                val reason = (e as? VendorError)?.code ?: e.javaClass.simpleName
+                Log.w("Abode", "Statistics unavailable for one plug ($reason)")
+                Result.failure(e)
+            }
+        }
+    if (results.none { it.isSuccess }) results.first().getOrThrow()
+    return results.flatMap { it.getOrDefault(emptyList()) }
+}
+
+/** Daily sums of the incremental energy DP, scaled to kWh by Tuya, with gaps marked "#". */
+private suspend fun dailyEnergy(c: Control, start: LocalDate, today: LocalDate): String =
+    call("Meter statistics") {
+        val callback =
+            object : IThingDataCallback<String?> {
+                override fun onSuccess(value: String?) {
+                    if (value == null) fail("empty") else ok(value)
+                }
+
+                override fun onError(code: String?, message: String?) = fail(code)
+            }
+        ThingSmartBusinessRequest.getDayData(
+            c.device,
+            requireNotNull(c.spec("add_ele")).id,
+            ThingSmartBusinessRequest.StatType.SUM.value,
+            start.format(BASIC_ISO_DATE),
+            today.format(BASIC_ISO_DATE),
+            2,
+            true,
+            callback,
+        )
+    }

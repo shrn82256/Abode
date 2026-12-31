@@ -90,8 +90,8 @@ internal fun FeaturePage(page: String, id: String, c: Control?) {
         "Device",
         "DeviceSettings",
         "Details",
-        "Confirm",
         "Recovery" -> DevicePages(page, id, c)
+        "Icon" -> IconPage(id)
         "Advanced" -> Screen("order", "Order & visibility", left = { native { EditControls() } })
         "Appearance",
         "Widgets" -> Personalise(page)
@@ -110,16 +110,6 @@ internal fun FeaturePage(page: String, id: String, c: Control?) {
         else -> AccountPages(page)
     }
 }
-
-internal val Control.glyph
-    get() =
-        when {
-            kind == Kind.LAMP -> "Lightbulb"
-            kind == Kind.BOARD -> "ToggleRight"
-            heating -> "Heater"
-            balcony -> "Sunset"
-            else -> "Plug"
-        }
 
 @Composable
 internal fun RoomPages(id: String) {
@@ -197,7 +187,7 @@ internal fun RoomPages(id: String) {
                         items
                             .filter { it.kind != Kind.BOARD }
                             .forEach { c ->
-                                power(c, m, c.status(m.now), { open("Confirm", it.key) }) {
+                                power(c, m, c.status(m.now)) {
                                     open(if (c.kind == Kind.LAMP) "Lamp" else "Device", c.key)
                                 }
                             }
@@ -225,10 +215,12 @@ internal fun RoomPages(id: String) {
                     panel {
                         all.forEach { c ->
                             val here = c.room == room
+                            val look = m.prefs.deviceLook(c)
                             choice(
                                 c.board.ifBlank { c.title },
                                 c.room,
-                                c.glyph,
+                                look.icon,
+                                look.tone,
                                 on = here || c.device in moved,
                                 enabled = !here,
                             ) {
@@ -328,7 +320,6 @@ internal fun ConfirmPage(
     detail: String,
     action: String,
     back: () -> Unit,
-    destructive: Boolean = true,
     confirm: () -> Unit,
 ) {
     val m = vm
@@ -337,11 +328,11 @@ internal fun ConfirmPage(
         label,
         back = back,
         left = {
-            banner(label, detail, "TriangleAlert", if (destructive) "rose" else "gold")
+            banner(label, detail, "TriangleAlert", "rose")
             button(
                 action,
-                if (destructive) "Trash2" else "Power",
-                if (destructive) "danger" else "primary",
+                "Trash2",
+                "danger",
                 !m.busy,
                 confirm,
             )
@@ -352,16 +343,21 @@ internal fun ConfirmPage(
 
 internal fun Parts.board(items: List<Control>, m: HomeModel, open: (String, String) -> Unit) {
     val c = items.first()
+    val look = m.prefs.deviceLook(c)
     val switches = Parts(events)
     items.forEach { item ->
-        val on = item.current(m.now)
+        val on = item.current
         val busy = item.key in m.pending
+        val own = m.prefs.look(item).takeIf { it.custom }
         switches.choice(
             item.title,
-            if (busy) "Pending" else if (on == null) item.status(m.now) else "",
+            if (on == null) item.status(m.now) else "",
+            own?.icon.orEmpty(),
+            own?.tone.orEmpty(),
             on = on == true,
             enabled = !busy && on != null && item.schema[item.relay]?.writable == true,
             kind = "switch",
+            busy = busy,
         ) {
             m.send(item, IntentValue(on != true))
         }
@@ -370,10 +366,10 @@ internal fun Parts.board(items: List<Control>, m: HomeModel, open: (String, Stri
         UiPart(
             "board",
             c.board,
-            "${items.count{it.current(m.now)==true}} on",
-            "ToggleRight",
+            "${items.count{it.current==true}} on",
+            look.icon,
             click { open("Details", c.key) },
-            "sky",
+            look.tone,
             children = switches.items,
         )
     )
@@ -400,13 +396,15 @@ private fun LayoutPages(page: String, id: String, c: Control?) {
                         m.controls
                             .filter { it.kind == Kind.PLUG || it.kind == Kind.UNKNOWN }
                             .forEach { d ->
+                                val look = m.prefs.look(d)
                                 link(
                                     d.title,
-                                    d.glyph,
+                                    look.icon,
                                     "Device",
                                     open,
                                     if (d.hidden) "Hidden" else d.room,
-                                    id = d.key,
+                                    look.tone,
+                                    d.key,
                                 )
                             }
                     }
@@ -418,13 +416,14 @@ private fun LayoutPages(page: String, id: String, c: Control?) {
                             .filter { it.kind == Kind.LAMP || it.kind == Kind.BOARD }
                             .distinctBy { it.device }
                             .forEach { d ->
+                                val look = m.prefs.deviceLook(d)
                                 link(
                                     d.board.ifBlank { d.title },
-                                    d.glyph,
+                                    look.icon,
                                     if (d.kind == Kind.LAMP) "Lamp" else "Device",
                                     open,
                                     d.room,
-                                    "gold",
+                                    look.tone,
                                     d.key,
                                 )
                             }
@@ -447,6 +446,7 @@ private fun LayoutPages(page: String, id: String, c: Control?) {
                                 visible = !visible
                             }
                         }
+                        panel { iconRow("Switch icon", m.prefs.look(c), c.key, open) }
                         title("Position")
                         group("split") {
                             soft("Move up", "ArrowUp", items.indexOf(c) > 0) { m.move(c, -1) }

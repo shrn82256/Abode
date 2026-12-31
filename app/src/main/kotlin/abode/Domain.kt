@@ -75,6 +75,9 @@ data class Dp(
     fun scaled(raw: Number) = raw.toString().toBigDecimal().movePointLeft(scale)
 }
 
+private const val METER_FRESH_MS = 300_000L
+private const val METER_SETTLE_MS = 60_000L
+
 data class Reading(
     val value: Any,
     val at: Long,
@@ -88,10 +91,22 @@ data class Reading(
         // A coarse timestamp alone cannot establish order. Only a new DP event can break the tie.
         return source == "Report" && wholeSeconds && receivedAt != null && at / 1000 == sent / 1000
     }
+
+    fun supersedes(old: Reading?): Boolean {
+        if (old == null || at != old.at) return at > (old?.at ?: -1L)
+        // Two changes can share one coarse timestamp. Delivery order separates live events only.
+        return at > 0 &&
+            source == "Report" &&
+            old.source == "Report" &&
+            value != old.value &&
+            receivedAt != null &&
+            old.receivedAt != null &&
+            receivedAt >= old.receivedAt
+    }
 }
 
 fun merge(old: Map<String, Reading>, updates: Map<String, Reading>) =
-    old + updates.filter { (key, value) -> value.at > (old[key]?.at ?: -1L) }
+    old + updates.filter { (key, value) -> value.supersedes(old[key]) }
 
 data class Control(
     val device: String,
@@ -108,7 +123,6 @@ data class Control(
     val hidden: Boolean = false,
     val balcony: Boolean = false,
     val quick: Boolean = false,
-    val approved: Boolean = false,
     val product: String = "",
 ) {
     val key
@@ -117,10 +131,13 @@ data class Control(
     val last
         get() = reports[relay]
 
-    fun current(now: Long) =
-        if (online && last?.let { now - it.at in -5000L..300000L || it.source == "Demo" } == true)
-            last?.value as? Boolean
-        else null
+    /**
+     * The last relay report stands while the device is online. Tuya reports a switch only when it
+     * changes, so a report's age says nothing about whether it still holds.
+     */
+    val current
+        get() =
+            last?.takeIf { online && (it.at > 0 || it.source == "Demo") }?.value as? Boolean
 
     fun spec(code: String) = schema.values.singleOrNull { it.code == code }
 
@@ -168,10 +185,25 @@ data class Control(
                         it.unit.lowercase() in listOf("s", "sec", "seconds")
                 }
 
+    /** The plug reports power or energy itself. Many plugs only switch. */
+    val metered
+        get() =
+            kind == Kind.PLUG &&
+                listOf("cur_power", "add_ele").any { code ->
+                    spec(code)?.let { it.numeric && "r" in it.mode } == true
+                }
+
     fun metric(code: String, now: Long): BigDecimal? {
         val dp = spec(code)?.takeIf { it.numeric && "r" in it.mode } ?: return null
         val r = reports[dp.id] ?: return null
-        if (!online || (r.source != "Demo" && now - r.at !in -5000L..300000L)) return null
+        if (!online) return null
+        if (r.source != "Demo") {
+            val off = last?.takeIf { it.at > 0 && it.value == false }
+            if (off != null && code in listOf("cur_power", "cur_current")) {
+                // The meter reports up to a minute after the relay. An open relay draws nothing.
+                if (r.at <= off.at) return BigDecimal.ZERO
+            } else if (r.at <= 0 || now - r.at > METER_FRESH_MS) return null
+        }
         val n = r.value as? Number ?: return null
         if (n.toDouble() !in dp.min.toDouble()..dp.max.toDouble()) return null
         val value = dp.scaled(n)
@@ -186,8 +218,19 @@ data class Control(
         }
     }
 
-    fun discrepancy(now: Long) =
-        current(now) == false && (metric("cur_power", now) ?: BigDecimal.ZERO).signum() > 0
+    /** The plug still measures power well after reporting that it switched off. */
+    fun discrepancy(now: Long): Boolean {
+        if (current != false) return false
+        val power = reports[spec("cur_power")?.id] ?: return false
+        val settled = power.source == "Demo" || power.at - (last?.at ?: 0) > METER_SETTLE_MS
+        return settled && (metric("cur_power", now) ?: BigDecimal.ZERO).signum() > 0
+    }
+
+    val energyReportedAt
+        get() = reports[spec("add_ele")?.id]?.at ?: 0L
+
+    /** An online plug whose latest energy report predates [start] has used nothing since. */
+    fun unusedSince(start: Long) = online && energyReportedAt in 1 until start
 }
 
 data class IntentValue(
@@ -275,6 +318,26 @@ fun total(values: List<BigDecimal?>) =
         values.filterNotNull().reduceOrNull(BigDecimal::add),
         values.isNotEmpty() && null !in values,
     )
+
+/** Live power beside today's energy, naming how many plugs each partial figure covers. */
+fun powerLine(energy: List<BigDecimal?>, power: List<BigDecimal?>): String {
+    val all = energy.size
+    val live = power.count { it != null }
+    val daily = energy.count { it != null }
+    return listOfNotNull(
+            when (live) {
+                0 -> "Power unavailable"
+                all -> watts(total(power).kWh) + " now"
+                else -> watts(total(power).kWh) + " now from $live of $all plugs"
+            },
+            when (daily) {
+                all -> null
+                0 -> "No kWh reading today"
+                else -> "kWh from $daily of $all plugs"
+            },
+        )
+        .joinToString(" · ")
+}
 
 fun increments(events: List<Pair<String, BigDecimal>>) =
     events.distinctBy { it.first }.sumOf { it.second }.movePointLeft(3)

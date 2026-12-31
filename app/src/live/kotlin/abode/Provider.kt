@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-class VendorError(action: String, code: String?, step: WifiStep? = null) :
+class VendorError(action: String, val code: String?, step: WifiStep? = null) :
     Exception(
         if (action == "Activation" && code == "1006")
             "Pairing timed out · Tuya 1006. " +
@@ -333,13 +333,13 @@ class Provider(private val app: AbodeApp) : Transport() {
                 if (d.devId !in devices) {
                     val handle = SDK.newDeviceInstance(d.devId)
                     devices[d.devId] = handle
-                    handle.registerDeviceListener(listener(d.devId, g))
+                    handle.registerDevListener(listener(d.devId, g))
                 }
             }
         }
 
     private fun listener(device: String, g: Int) =
-        object : IDeviceListener {
+        object : IDevListener {
             private fun updateDevice(transform: (Control) -> Control) {
                 main.launch {
                     if (g == generation)
@@ -354,14 +354,17 @@ class Provider(private val app: AbodeApp) : Transport() {
                 }
             }
 
-            override fun onDpUpdate(id: String, values: Map<String, Any>) {
+            // IDeviceListener renames DP IDs to schema codes. This listener keeps the original IDs.
+            override fun onDpUpdate(id: String, dps: String?) {
                 if (id != device) return
                 val received = System.currentTimeMillis()
                 val bean = SDK.getDataInstance().getDeviceBean(id) ?: return
-                val times = bean.getDpsTime().orEmpty()
                 val delta =
-                    values.mapValues { (key, v) ->
-                        sdkReading(times[key] ?: 0L, v, "Report", received)
+                    try {
+                        sdkReports(dps.orEmpty(), bean.getDpsTime().orEmpty(), received)
+                    } catch (e: org.json.JSONException) {
+                        Log.w("Abode", "Skipping unreadable device report")
+                        return
                     }
                 updateDevice { c ->
                     c.copy(reports = merge(c.reports, delta), online = bean.isCloudOnline)
@@ -520,9 +523,20 @@ class Provider(private val app: AbodeApp) : Transport() {
     override suspend fun delete(rule: Rule) = deleteCloudRule(requireNotNull(info), rule)
 }
 
+/** Parse a raw SDK report keyed by DP ID, the same key used by schemas, times and commands. */
+internal fun sdkReports(dps: String, times: Map<String, Long>, received: Long) =
+    JSONObject(dps).let { json ->
+        json
+            .keys()
+            .asSequence()
+            .filterNot(json::isNull)
+            .associateWith { sdkReading(times[it] ?: 0L, json.get(it), "Report", received) }
+    }
+
 internal fun sdkReading(raw: Long, value: Any, origin: String, received: Long): Reading {
-    val wholeSeconds = raw in 1..9999999999L
-    val time = if (wholeSeconds) raw * 1000 else raw
+    val time = if (raw in 1..9999999999L) raw * 1000 else raw
+    // Tuya also sends whole seconds expressed in milliseconds. The unit does not imply precision.
+    val wholeSeconds = time > 0 && time % 1000 == 0L
     val stamp = time.takeIf { it in 1..(received + 5000) } ?: 0L
     return Reading(value, stamp, if (stamp == 0L) "Cache" else origin, received, wholeSeconds)
 }

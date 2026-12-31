@@ -53,7 +53,7 @@ internal fun GroupPages() {
         ids = if (scene) saved.keys.toList() else groups[key]?.split(",").orEmpty()
         off =
             available
-                .filter { (saved[it.key]?.power ?: it.current(m.now)) != true || it.heating }
+                .filter { (saved[it.key]?.power ?: it.current) != true || it.heating }
                 .map { it.key }
         step = (if (key.isEmpty()) "new" else "edit") + (if (scene) "scene" else "group")
     }
@@ -61,7 +61,14 @@ internal fun GroupPages() {
         title(if (step.endsWith("scene")) "Include in scene" else "Members")
         panel {
             available.forEach { d ->
-                choice(d.title, d.board.ifBlank { d.room }, d.glyph, on = d.key in ids) {
+                val look = m.prefs.look(d)
+                choice(
+                    d.title,
+                    d.board.ifBlank { d.room },
+                    look.icon,
+                    look.tone,
+                    on = d.key in ids,
+                ) {
                     ids = if (d.key in ids) ids - d.key else ids + d.key
                 }
             }
@@ -69,22 +76,29 @@ internal fun GroupPages() {
         if (ids.size != members.size)
             note("Some members are hidden or missing. Saving excludes them.")
     }
-    fun Parts.groupPower(label: String, items: List<Control>, visit: () -> Unit) {
-        val on = items.any { it.current(m.now) == true }
+    fun Parts.groupPower(
+        label: String,
+        target: String,
+        items: List<Control>,
+        visit: () -> Unit,
+    ) {
+        val look = m.prefs.groupLook(target)
+        val on = items.any { it.current == true }
         if (
             items.isEmpty() ||
-                items.any { it.key in m.pending || it.current(m.now) == null } ||
+                items.any { it.key in m.pending || it.current == null } ||
                 items.any { it.kind == Kind.PLUG }
         )
-            row(label, "${items.size} visible members", "Layers", run = visit)
+            row(label, "${items.size} visible members", look.icon, look.tone, run = visit)
         else
             dual(
                 "power",
                 label,
                 if (items == m.lamps) lampSummary(items, m.now) else "${items.size} members",
-                "LampFloor",
+                look.icon,
                 on,
                 visit,
+                tone = look.tone,
             ) {
                 m.group(items, IntentValue(!on))
             }
@@ -129,10 +143,11 @@ internal fun GroupPages() {
                         title("Groups", "New group") { start(false) }
                         panel {
                             if (m.lamps.isNotEmpty())
-                                groupPower("Flower Lamp", m.lamps) { open("Lamp", "") }
+                                groupPower("Flower Lamp", FLOWER, m.lamps) { open("Lamp", "") }
                             groups.forEach { (key, value) ->
                                 groupPower(
                                     key.substringAfter(':'),
+                                    key,
                                     available.filter { it.key in value.split(",") },
                                 ) {
                                     start(false, key)
@@ -201,7 +216,6 @@ internal fun GroupPages() {
                         if (group) "Control lights together"
                         else "Recall saved colours and brightness",
                         if (group) "Layers" else "Sunset",
-                        "evening",
                     )
                 },
                 right = {
@@ -223,8 +237,8 @@ internal fun GroupPages() {
                 left = {
                     hero(
                         "${members.size} members",
-                        "${members.count{it.current(m.now)==true}} on",
-                        "Layers",
+                        "${members.count{it.current==true}} on",
+                        if (original.isBlank()) "Layers" else m.prefs.groupLook(original).icon,
                     )
                     group("split") {
                         soft(
@@ -249,7 +263,7 @@ internal fun GroupPages() {
                     title("Members")
                     panel {
                         members.forEach { c ->
-                            power(c, m, c.status(m.now), { open("Confirm", it.key) }) {
+                            power(c, m, c.status(m.now)) {
                                 open("Device", c.key)
                             }
                         }
@@ -315,7 +329,7 @@ internal fun GroupPages() {
                 "Delete $type",
                 back,
             ) {
-                m.set(original, null)
+                m.change(mapOf(original to null) + m.prefs.moveIcon(original, null))
                 step = if (type == "scene") "sceneList" else "groups"
             }
         }
@@ -328,7 +342,7 @@ internal fun GroupPages() {
                     members.isNotEmpty() &&
                     (key == original || key !in m.prefs) &&
                     (!scene ||
-                        members.all { it.current(m.now) != null && (!it.heating || it.key in off) })
+                        members.all { it.current != null && (!it.heating || it.key in off) })
             Screen(
                 step,
                 (if (original.isEmpty()) "New " else "Edit ") + type,
@@ -339,6 +353,10 @@ internal fun GroupPages() {
                             name = it.take(50)
                         }
                     }
+                    if (!scene && original.isNotBlank())
+                        panel {
+                            iconRow("Group icon", m.prefs.groupLook(original), original, open)
+                        }
                     membership()
                 },
                 right = {
@@ -346,10 +364,12 @@ internal fun GroupPages() {
                         title("Target states")
                         panel {
                             members.forEach { d ->
+                                val look = m.prefs.look(d)
                                 choice(
                                     d.title,
                                     if (d.heating) "OFF only" else d.status(m.now),
-                                    d.glyph,
+                                    look.icon,
+                                    look.tone,
                                     on = d.key !in off,
                                     enabled = !d.heating,
                                     kind = "toggle",
@@ -384,7 +404,10 @@ internal fun GroupPages() {
                                     .toString()
                             else members.joinToString(",") { it.key }
                         val entries = mutableMapOf<String, String?>(key to value)
-                        if (original.isNotBlank() && original != key) entries[original] = null
+                        if (original.isNotBlank() && original != key) {
+                            entries[original] = null
+                            if (!scene) entries += m.prefs.moveIcon(original, key)
+                        }
                         m.change(entries)
                         back()
                     }

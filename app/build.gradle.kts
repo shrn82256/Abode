@@ -45,10 +45,14 @@ android {
         applicationId = setting("ABODE_LIVE_APPLICATION_ID").ifBlank { "in.shrn82256.abode" }
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.3.0"
+        versionCode = 17
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Keep updates installable from any workstation without replacing its default debug keystore.
+    setting("ABODE_DEBUG_KEYSTORE")
+        .takeIf { it.isNotEmpty() }
+        ?.let { signingConfigs.getByName("debug").storeFile = rootProject.file(it) }
     flavorDimensions += "provider"
     productFlavors {
         create("demo") {
@@ -57,14 +61,9 @@ android {
             buildConfigField("String", "SMART_LIFE_VERSION", "\"\"")
         }
         create("live") {
-            versionCode = 9
-            versionName = "0.3.0"
+            versionCode = 17
+            versionName = "0.5.0"
             buildConfigField("String", "SMART_LIFE_VERSION", "\"$smartLifeVersion\"")
-            for (key in listOf("STATS_CLASS", "STATS_UNIT", "STATS_ZONE")) {
-                val value = setting("ABODE_$key")
-                require(value.matches(Regex("[a-zA-Z0-9._/-]*")))
-                buildConfigField("String", key, "\"$value\"")
-            }
             dimension = "provider"
             ndk.abiFilters += "arm64-v8a"
             manifestPlaceholders["tuyaKey"] = setting("ABODE_TUYA_APP_KEY")
@@ -126,14 +125,15 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.3")
     ksp("androidx.room:room-compiler:2.8.3")
     "liveImplementation"("com.thingclips.smart:thingsmart:$smartLifeVersion")
+    // Device data statistics. Tuya's thingsmart-expansion-sdk pulls this in with many unused kits.
+    "liveImplementation"(
+        "com.thingclips.smart:thingsmart-businessapiextensionkit:$smartLifeVersion"
+    )
     // Smart Life 7.11.0 references these from its native loader and Matter TLV adapter.
     "liveImplementation"("com.facebook.soloader:soloader:0.12.1")
     "liveImplementation"("com.google.code.gson:gson:2.11.0")
     "liveImplementation"("com.alibaba:fastjson:1.1.67.android")
     "liveImplementation"("com.squareup.okhttp3:okhttp-urlconnection:3.14.9")
-    setting("ABODE_STATS_AAR")
-        .takeIf { it.isNotBlank() }
-        ?.let { "liveImplementation"(files(rootProject.file(it))) }
     if (security != null && security.isFile) "liveImplementation"(files(security))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

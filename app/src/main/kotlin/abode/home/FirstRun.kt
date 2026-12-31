@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,11 +48,6 @@ sealed interface SetupAction {
 
     object Away : SetupAction
 }
-
-internal val mint = Color(0xFF86E7CB)
-internal val gold = Color(0xFFFFCE84)
-internal val lilac = Color(0xFFCAB6FF)
-internal val ocean = Color(0xFF93CAFF)
 
 @Composable
 internal fun Copy(
@@ -152,22 +146,11 @@ private fun Welcome(p: HomePalette, add: () -> Unit) {
         ) {
             Copy("Welcome home", Color.White, 21, 700)
             Spacer(Modifier.height(5.dp))
-            Copy("Start with a smart plug, switch, or bulb.", Color(0xFFE0F4EF), 14, 400)
+            Copy("Start with a smart plug, switch, or bulb.", p.heroDim, 14, 400)
             Spacer(Modifier.height(21.dp))
-            Capsule("Add device", p.bright, Color(0xFF133632), R.drawable.abode_ui_plus, act = add)
+            Capsule("Add device", p.bright, p.heroStart, R.drawable.abode_ui_plus, act = add)
         }
     }
-}
-
-internal fun setupBadge(tint: Color): Color {
-    val ink =
-        when (tint) {
-            mint -> Color(0xFF007E6E)
-            gold -> Color(0xFFA35A00)
-            ocean -> Color(0xFF1D64A6)
-            else -> Color(0xFF7450B1)
-        }
-    return ink.copy(alpha = .14f).compositeOver(Color.White)
 }
 
 @Composable
@@ -175,7 +158,6 @@ fun AbodeSetupRow(
     p: HomePalette,
     icon: Int,
     title: String,
-    tint: Color,
     subtitle: String = "",
     divider: Boolean = false,
     tail: Int = R.drawable.abode_ui_chevron_right,
@@ -195,28 +177,12 @@ fun AbodeSetupRow(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val dark = p.ink.red > p.bg.red
+        val tint = p.tint(icon)
         Box(
-            Modifier.size(36.dp)
-                .background(
-                    if (dark) tint.copy(alpha = .15f) else setupBadge(tint),
-                    RoundedCornerShape(12.dp),
-                ),
+            Modifier.size(36.dp).background(tint.container(), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painterResource(icon),
-                null,
-                Modifier.size(19.dp),
-                if (dark) tint
-                else
-                    when (tint) {
-                        mint -> Color(0xFF007E6E)
-                        gold -> Color(0xFFA35A00)
-                        ocean -> Color(0xFF1D64A6)
-                        else -> Color(0xFF7450B1)
-                    },
-            )
+            Icon(painterResource(icon), null, Modifier.size(19.dp), tint)
         }
         Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
             Copy(
@@ -230,7 +196,7 @@ fun AbodeSetupRow(
             painterResource(tail),
             null,
             Modifier.size(18.dp),
-            if (tail == R.drawable.abode_ui_circle_check) if (dark) mint else p.active else p.dim,
+            if (tail == R.drawable.abode_ui_circle_check) p.tone(Tone.SUCCESS) else p.dim,
         )
     }
 }
@@ -245,7 +211,7 @@ private fun RoomBlock(s: SetupHome, p: HomePalette, send: (SetupAction) -> Unit)
             },
             contentAlignment = Alignment.Center,
         ) {
-            Copy("+ Add room", if (p.bg.red < .5f) mint else p.active, 12, 650)
+            Copy("+ Add room", p.accent, 12, 650)
         }
     }
     if (s.rooms.isNotEmpty())
@@ -255,11 +221,6 @@ private fun RoomBlock(s: SetupHome, p: HomePalette, send: (SetupAction) -> Unit)
                     p,
                     r.icon,
                     r.name,
-                    when (r.icon) {
-                        R.drawable.abode_ui_cooking_pot -> gold
-                        R.drawable.abode_ui_bed_double -> lilac
-                        else -> mint
-                    },
                     divider = i > 0,
                 ) {
                     send(SetupAction.Room(r.id))
@@ -274,10 +235,10 @@ private fun Shortcuts(p: HomePalette, send: (SetupAction) -> Unit) {
         Copy("Shortcuts", p.ink, 17, 650)
     }
     Column(Modifier.clip(RoundedCornerShape(21.dp)).background(p.surface)) {
-        AbodeSetupRow(p, R.drawable.abode_ui_layers, "Groups & scenes", ocean) {
+        AbodeSetupRow(p, R.drawable.abode_ui_layers, "Groups & scenes") {
             send(SetupAction.Groups)
         }
-        AbodeSetupRow(p, R.drawable.abode_ui_shield_check, "Away check", mint, divider = true) {
+        AbodeSetupRow(p, R.drawable.abode_ui_shield_check, "Away check", divider = true) {
             send(SetupAction.Away)
         }
     }
@@ -383,7 +344,7 @@ fun PairingRecovery(
                 painterResource(R.drawable.abode_ui_clock3),
                 null,
                 Modifier.size(21.dp),
-                if (p.ink.red > p.bg.red) gold else Color(0xFF934B00),
+                p.tone(Tone.WARNING),
             )
             Spacer(Modifier.width(9.dp))
             Copy("Pairing timed out", p.ink, 17, 650)

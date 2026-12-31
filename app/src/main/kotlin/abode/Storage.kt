@@ -201,7 +201,6 @@ fun decorate(list: List<Control>, prefs: Options) =
                 heating = prefs["heat:$k"]?.toBoolean() ?: c.heating,
                 balcony = prefs["solar:$k"]?.toBoolean() ?: c.balcony,
                 quick = prefs["quick:$k"]?.toBoolean() ?: c.quick,
-                approved = prefs["allow:$k"]?.toBoolean() ?: c.approved,
             )
         }
         .sortedBy {

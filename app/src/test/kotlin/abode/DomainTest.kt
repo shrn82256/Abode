@@ -87,18 +87,57 @@ class DomainTest {
         assertTrue(op.confirmed(plug.copy(reports = fresh)))
         assertEquals(fresh, merge(fresh, mapOf("7" to Reading(false, 103, "Report"))))
         assertFalse(op.confirmed(plug.copy(reports = fresh, online = false)))
-        assertNull(plug.current(400000))
+        // A quiet switch keeps its last report. Only offline devices or missing times are unknown.
+        assertEquals(true, plug.current)
+        assertNull(plug.copy(reports = mapOf("7" to Reading(true, 0, "Cache"))).current)
     }
 
     @Test
     fun powerIsNotRelay() {
         val idle = plug.copy(reports = reports + ("18" to Reading(0, 101, "Report")))
-        assertEquals(true, idle.current(101))
+        assertEquals(true, idle.current)
         assertEquals(BigDecimal("0.0"), idle.metric("cur_power", 101))
-        assertNull(plug.copy(online = false).current(101))
-        assertTrue(
-            plug.copy(reports = reports + ("7" to Reading(false, 101, "Report"))).discrepancy(101)
-        )
+        assertNull(plug.copy(online = false).current)
+        assertNull(plug.metric("cur_power", 400000))
+    }
+
+    @Test
+    fun meterLagIsNotAConflict() {
+        fun off(powerAt: Long, watts: Int = 19840) =
+            plug.copy(
+                reports =
+                    mapOf(
+                        "7" to Reading(false, 100_000, "Report"),
+                        "18" to Reading(watts, powerAt, "Report"),
+                    )
+            )
+        // A zero reading can arrive well after the OFF report.
+        assertEquals(0, off(99_000).metric("cur_power", 101_000)?.signum())
+        assertFalse(off(99_000).discrepancy(101_000))
+        assertFalse(off(138_000).discrepancy(138_000))
+        assertEquals(0, off(138_000, 0).metric("cur_power", 9_000_000)?.signum())
+        assertTrue(off(170_000).discrepancy(170_000))
+        assertTrue(off(170_000).discrepancy(9_000_000))
+        assertNull(off(99_000).copy(online = false).metric("cur_power", 101_000))
+    }
+
+    @Test
+    fun unusedPlugNeedsAnEarlierEnergyReport() {
+        val energy = Dp("17", "add_ele", "value", "ro", 0, 50000, 3)
+        fun at(time: Long) =
+            plug.copy(
+                schema = plug.schema + ("17" to energy),
+                reports = reports + ("17" to Reading(5, time, "Cloud")),
+            )
+        assertTrue(at(500).unusedSince(1000))
+        assertFalse(at(1000).unusedSince(1000))
+        assertFalse(at(0).unusedSince(1000))
+        assertFalse(plug.unusedSince(1000))
+        assertFalse(at(500).copy(online = false).unusedSince(1000))
+    }
+
+    @Test
+    fun voltageNeedsItsOwnReading() {
         assertNull(plug.metric("cur_voltage", 101))
     }
 
@@ -145,6 +184,26 @@ class DomainTest {
         assertFalse(sum.complete)
         assertEquals("1.50", sum.kWh?.display())
         assertEquals(86400000, rows.first().endUtc - rows.first().startUtc)
+    }
+
+    @Test
+    fun meteredPlugsAndPartialTotals() {
+        assertTrue(plug.metered)
+        assertFalse(plug.copy(schema = mapOf("7" to relay)).metered)
+        assertFalse(plug.copy(kind = Kind.LAMP).metered)
+        val energy = Dp("17", "add_ele", "value", "ro", 0, 50000, 3)
+        assertTrue(plug.copy(schema = mapOf("17" to energy)).metered)
+        val watt = BigDecimal(1984)
+        val kwh = BigDecimal("1.2")
+        assertEquals("1,984 W now", powerLine(listOf(kwh), listOf(watt)))
+        assertEquals(
+            "1,984 W now from 1 of 2 plugs · kWh from 1 of 2 plugs",
+            powerLine(listOf(kwh, null), listOf(null, watt)),
+        )
+        assertEquals(
+            "Power unavailable · No kWh reading today",
+            powerLine(listOf(null), listOf(null)),
+        )
     }
 
     @Test

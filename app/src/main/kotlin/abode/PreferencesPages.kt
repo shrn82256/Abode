@@ -2,6 +2,7 @@
 package abode
 
 import abode.home.UiPart
+import abode.home.usesSystemColours
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -23,12 +24,12 @@ internal fun Personalise(page: String) {
     val ctx = LocalContext.current
     if (page == "Appearance") {
         var accent by rememberSaveable { mutableStateOf(m.prefs["accent"] ?: "#007D70") }
-        val dynamic = m.prefs["dynamic"] == "true"
+        val dynamic = usesSystemColours(m.prefs, Build.VERSION.SDK_INT)
         Screen(
             "appearance",
             "Appearance",
             left = {
-                meter(m, m.heaters, Range.TODAY, "Preview · Heating today")
+                meter(m, m.metered, Range.TODAY, "Preview · Energy today")
                 title("Theme")
                 panel {
                     listOf("Light", "Dark", "AMOLED", "System").forEachIndexed { i, t ->
@@ -94,8 +95,9 @@ internal fun Personalise(page: String) {
                         c.title,
                         c.status(m.now) +
                             if (size == 1) " · " + watts(c.metric("cur_power", m.now)) else "",
-                        "Plug",
+                        m.prefs.look(c).icon,
                         click { open("Device", c.key) },
+                        m.prefs.look(c).tone,
                         value = size.toString(),
                     )
                 )
@@ -124,7 +126,8 @@ internal fun Personalise(page: String) {
                 title("Choose a plug")
                 panel {
                     plugs.forEach { d ->
-                        choice(d.title, d.room, d.glyph, on = d.key == selected) {
+                        val look = m.prefs.look(d)
+                        choice(d.title, d.room, look.icon, look.tone, on = d.key == selected) {
                             selected = d.key
                         }
                     }
@@ -147,7 +150,7 @@ internal fun AwayPages(page: String, id: String) {
     val ctx = LocalContext.current
     val eligible = m.active.filter { it.kind == Kind.PLUG || (it.quick && it.kind != Kind.UNKNOWN) }
     val chosen = eligible.filter { it.quick }
-    val on = chosen.filter { it.current(m.now) == true }
+    val on = chosen.filter { it.current == true }
     var selection by rememberSaveable { mutableStateOf(chosen.map { it.key }) }
     var step by rememberSaveable { mutableStateOf(page) }
     val back: () -> Unit = { if (step == page) leave() else step = page }
@@ -261,7 +264,14 @@ internal fun AwayPages(page: String, id: String) {
                 left = {
                     panel {
                         eligible.forEach { d ->
-                            choice(d.title, d.room, d.glyph, on = d.key in selection) {
+                            val look = m.prefs.look(d)
+                            choice(
+                                d.title,
+                                d.room,
+                                look.icon,
+                                look.tone,
+                                on = d.key in selection,
+                            ) {
                                 selection =
                                     if (d.key in selection) selection - d.key else selection + d.key
                             }
@@ -292,7 +302,12 @@ internal fun AwayPages(page: String, id: String) {
                         "Check every appliance before sending the switch-off request.",
                         "PowerOff",
                     )
-                    panel { targets.forEach { row(it.title, it.room, it.glyph) } }
+                    panel {
+                        targets.forEach {
+                            val look = m.prefs.look(it)
+                            row(it.title, it.room, look.icon, look.tone)
+                        }
+                    }
                 },
                 right = {
                     button(
@@ -327,10 +342,12 @@ internal fun AwayPages(page: String, id: String) {
                     panel {
                         keys.forEach { k ->
                             val d = m.controls.find { it.key == k }
+                            val look = d?.let(m.prefs::look)
                             row(
                                 d?.title ?: "Missing device",
                                 if (k in m.pending) "Pending" else m.outcomes[k] ?: "Unconfirmed",
-                                d?.glyph ?: "CircleAlert",
+                                look?.icon ?: "CircleAlert",
+                                look?.tone.orEmpty(),
                             )
                         }
                     }
@@ -359,7 +376,7 @@ internal fun AwayPages(page: String, id: String) {
                     } else {
                         hero(
                             "${on.size} of ${chosen.size} on",
-                            "${chosen.count{it.current(m.now)==null}} unknown",
+                            "${chosen.count{it.current==null}} unknown",
                             "ShieldCheck",
                         )
                         title("Appliances", "Choose") { open("Choose", "") }
@@ -369,7 +386,6 @@ internal fun AwayPages(page: String, id: String) {
                                     d,
                                     m,
                                     d.status(m.now) + " · " + time(d.last?.at ?: 0, m.zone),
-                                    { open("Confirm", it.key) },
                                 ) {
                                     open("Device", d.key)
                                 }

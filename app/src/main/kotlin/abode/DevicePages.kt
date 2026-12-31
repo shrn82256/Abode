@@ -41,7 +41,7 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
         return
     }
     val status = c.status(m.now)
-    val on = c.current(m.now)
+    val on = c.current
     val pending = id in m.pending
     val stamp = time(c.last?.at ?: 0, m.zone)
     val channels = m.active.filter { it.device == c.device }
@@ -49,6 +49,7 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
     val available = c.schema[c.relay]?.writable == true && on != null && !pending
     val meter = c.spec("cur_power") != null || m.history.any { it.device == id }
     val label = c.board.ifBlank { c.title }
+    val look = m.prefs.deviceLook(c)
     val problem =
         when {
             c.kind == Kind.UNKNOWN -> "unsupported"
@@ -64,19 +65,6 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
         rememberSaveable(id) { mutableStateOf(s.rooms.entries.find { it.value == c.room }?.key) }
     var minutes by rememberSaveable(id) { mutableIntStateOf(30) }
     when {
-        step == "Confirm" ->
-            ConfirmPage(
-                "confirm",
-                "Switch on?",
-                "$label · Make sure the appliance is safe to start remotely.",
-                "Switch on",
-                back,
-                false,
-            ) {
-                if (available && on == false) m.send(c, IntentValue(true))
-                else m.message = "State changed. Refresh the device before switching."
-                back()
-            }
         step == "remove" ->
             ConfirmPage(
                 step,
@@ -104,7 +92,7 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                         Triple(
                             "Stale report",
                             "Current state unknown",
-                            "No recent relay report is available.",
+                            "The device has not reported its switch state.",
                         )
                     "pending" ->
                         Triple(
@@ -138,7 +126,7 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                 back = back,
                 left = {
                     banner(lead, detail, if (state == "offline") "WifiOff" else "CircleAlert")
-                    row(label, "$status · $stamp", c.glyph)
+                    row(label, "$status · $stamp", look.icon, look.tone)
                     if (state in listOf("conflict", "unsupported"))
                         link("View diagnostics", "Activity", "Diagnostics", open)
                     else if (!pending)
@@ -155,6 +143,13 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                 back = back,
                 left = {
                     panel { field("Device name", name) { name = it.take(64) } }
+                    title(if (board) "Icons" else "Appearance")
+                    panel {
+                        if (board) {
+                            iconRow("Switchboard icon", look, c.device, open)
+                            channels.forEach { iconRow(it.title, m.prefs.look(it), it.key, open) }
+                        } else iconRow("Device icon", look, id, open)
+                    }
                     title("Room")
                     panel {
                         s.rooms.forEach { (key, room) ->
@@ -196,12 +191,6 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                             choice(text, on = value, kind = "toggle") {
                                 m.set("$key:$id", (!value).toString())
                             }
-                        if (!m.demo && c.kind != Kind.UNKNOWN)
-                            preference(
-                                "I approve remote ON for this rated appliance",
-                                "allow",
-                                c.approved,
-                            )
                         if (c.kind == Kind.LAMP)
                             preference("Include in Flower Lamp", "lamp", c in m.lamps)
                         if (c.kind == Kind.PLUG) {
@@ -339,7 +328,7 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                                 "Power",
                                 channels.isNotEmpty() && channels.none { it.key in m.pending },
                             ) {
-                                m.group(channels, IntentValue(v))
+                                m.board(channels, v)
                             }
                         }
                     }
@@ -348,6 +337,16 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                 right = {
                     title("Manage")
                     panel {
+                        val whole = m.prefs["whole:" + c.device] == "true"
+                        choice(
+                            "Control as one switch",
+                            "Show one on/off button on Home",
+                            "Power",
+                            on = whole,
+                            kind = "toggle",
+                        ) {
+                            m.set("whole:" + c.device, (!whole).toString())
+                        }
                         link("Names & visibility", "ListOrdered", "Switches", open, id = id)
                         link(
                             "Schedules",
@@ -385,16 +384,16 @@ internal fun DevicePages(page: String, id: String, c: Control?) {
                 c.room,
                 left = {
                     hero(
-                        if (pending) "Pending" else status,
+                        status,
                         c.room,
-                        c.glyph,
-                        if (c.balcony) "evening" else if (on != true) "muted" else "",
+                        look.icon,
+                        if (on != true) "muted" else "",
                         available,
+                        pending,
                     ) {
-                        if (on == false && c.kind == Kind.PLUG) open("Confirm", id)
-                        else if (on != null) m.send(c, IntentValue(!on))
+                        if (on != null) m.send(c, IntentValue(!on))
                     }
-                    if (problem != null)
+                    if (problem != null && !pending)
                         link(
                             "Check status",
                             "CircleAlert",

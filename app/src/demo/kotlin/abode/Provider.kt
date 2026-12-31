@@ -106,7 +106,6 @@ class Provider(private val app: AbodeApp) : Transport() {
             heating = heat,
             balcony = solar,
             quick = heat,
-            approved = true,
         )
     }
 
@@ -130,7 +129,6 @@ class Provider(private val app: AbodeApp) : Transport() {
                             name,
                             name,
                             hidden = it.getBoolean("hidden"),
-                            approved = true,
                         )
                     )
                 }
@@ -151,7 +149,6 @@ class Provider(private val app: AbodeApp) : Transport() {
                         ),
                         true,
                         "Living Room",
-                        approved = true,
                     )
                 )
             }
@@ -275,7 +272,7 @@ class Provider(private val app: AbodeApp) : Transport() {
             s.copy(
                 controls =
                     s.controls.map {
-                        if (it.key == c.key)
+                        if (it.device == c.device)
                             it.copy(
                                 reports =
                                     merge(

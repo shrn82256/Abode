@@ -14,9 +14,13 @@ private fun hsv(hex: String): FloatArray? =
 private fun rgb(h: Int, s: Int) =
     "#%06X".format(Color.HSVToColor(floatArrayOf(h.toFloat(), s / 100f, 1f)) and 0xffffff)
 
+/** The reported brightness for the preview. A bulb that is not on gives no light. */
+private fun Control.glow() =
+    if (current != true) "@0" else brightness?.let { "@$it" }.orEmpty()
+
 private fun Control.lightColour() =
     when {
-        current(System.currentTimeMillis()) != true -> "#526063"
+        current != true -> "#526063"
         colourMode && hsv != null ->
             rgb(hsv!!.take(4).toInt(16), hsv!!.substring(4, 8).toInt(16) / 10)
         else ->
@@ -43,7 +47,7 @@ internal fun LampPages(single: Control?) {
     val white = items.filter { it.white != null }
     val dim = items.filter { it.dim != null || it.colourMode && it.rgb != null }
     val busy = items.any { it.key in m.pending }
-    val powered = items.any { it.current(m.now) == true }
+    val powered = items.any { it.current == true }
     var page by
         rememberSaveable(key) {
             mutableStateOf(if (items.all { it.colourMode }) "colour" else "lamp")
@@ -107,13 +111,19 @@ internal fun LampPages(single: Control?) {
                     )
                     panel {
                         items.forEach { d ->
+                            val look = m.prefs.look(d)
                             if (d in colours)
-                                choice(d.title, icon = "Lightbulb", on = d.key in selected) {
+                                choice(
+                                    d.title,
+                                    icon = look.icon,
+                                    tone = look.tone,
+                                    on = d.key in selected,
+                                ) {
                                     selected =
                                         if (d.key in selected) selected - d.key
                                         else selected + d.key
                                 }
-                            else row(d.title, "Colour unavailable", "Lightbulb")
+                            else row(d.title, "Colour unavailable", look.icon, look.tone)
                         }
                     }
                 },
@@ -177,9 +187,10 @@ internal fun LampPages(single: Control?) {
                             items.singleOrNull()?.title ?: "All bulbs",
                             lampSummary(items, m.now),
                             action = click { m.group(items, IntentValue(!powered)) },
-                            tone = items.map { it.lightColour() }.joinToString(","),
+                            tone = items.joinToString(",") { it.lightColour() + it.glow() },
                             value = if (powered) "1" else "0",
-                            enabled = !busy && items.all { it.current(m.now) != null },
+                            enabled = !busy && items.all { it.current != null },
+                            busy = busy,
                         )
                     )
                     if (dim.isNotEmpty())
@@ -267,16 +278,18 @@ internal fun LampPages(single: Control?) {
                     title("Bulbs", "Manage") { open("All", "") }
                     panel {
                         lamps.forEach { d ->
+                            val look = m.prefs.look(d)
                             choice(
                                 d.title.removePrefix("Flower Lamp "),
                                 d.status(m.now),
-                                d.glyph,
-                                "gold",
-                                d.current(m.now) == true,
-                                d.current(m.now) != null && d.key !in m.pending,
+                                look.icon,
+                                look.tone,
+                                d.current == true,
+                                d.current != null && d.key !in m.pending,
                                 "toggle",
+                                d.key in m.pending,
                             ) {
-                                m.send(d, IntentValue(d.current(m.now) != true))
+                                m.send(d, IntentValue(d.current != true))
                             }
                         }
                     }
@@ -287,7 +300,8 @@ internal fun LampPages(single: Control?) {
                         open,
                         id = items.singleOrNull()?.key.orEmpty(),
                     )
-                    if (single != null)
+                    if (single == null) iconRow("Group icon", m.prefs.groupLook(FLOWER), FLOWER, open)
+                    else
                         link(
                             "Device settings",
                             "Settings2",

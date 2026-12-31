@@ -4,7 +4,7 @@ package abode.home
 import abode.app.R
 
 internal fun glyphId(name: String): Int =
-    when (name) {
+    IconLibrary[name]?.res ?: when (name) {
         "Trash2" -> R.drawable.abode_ui_trash2
         "House" -> R.drawable.abode_ui_house
         "Sun" -> R.drawable.abode_ui_sun

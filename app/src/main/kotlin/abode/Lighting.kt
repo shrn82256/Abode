@@ -2,8 +2,8 @@
 package abode
 
 fun lampSummary(items: List<Control>, now: Long): String {
-    val count = items.count { it.current(now) == true }
-    val unknown = items.count { it.current(now) == null }
+    val count = items.count { it.current == true }
+    val unknown = items.count { it.current == null }
     val mode =
         when {
             unknown > 0 -> "$unknown unknown"

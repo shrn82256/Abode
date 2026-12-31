@@ -146,7 +146,6 @@ class FullRenderTest {
                     "details" to Destination("Details", plug.key),
                     "deviceSettings" to Destination("DeviceSettings", plug.key),
                     "remove" to Destination("DeviceSettings", plug.key, listOf("Remove device")),
-                    "confirm" to Destination("Confirm", small.key),
                     "timer" to Destination("Device", plug.key, listOf("Countdown")),
                     "autooff" to Destination("Device", plug.key, listOf("Automatic shut-off")),
                     "lamp" to Destination("Lamp"),
@@ -184,7 +183,7 @@ class FullRenderTest {
                                 listOf(
                                     "Quick off · " +
                                         model.active.count {
-                                            it.quick && it.current(model.now) == true
+                                            it.quick && it.current == true
                                         }
                                 ),
                         ),

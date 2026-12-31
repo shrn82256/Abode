@@ -3,6 +3,7 @@ package abode.home
 
 import abode.app.R
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -19,7 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -46,17 +48,22 @@ data class Control(
     val name: String,
     val state: Relay,
     val detail: String = "",
-    val icon: Int = R.drawable.abode_ui_plug,
+    val icon: Int? = R.drawable.abode_ui_plug, // Null when hidden.
     val writable: Boolean = true,
     val spoken: String = name,
+    val on: Boolean = state == Relay.ON, // Last report, kept while a command is pending.
+    val tone: String = "",
+    val custom: Boolean = false, // Compact rows show an icon only when the owner chose one.
+    val warning: String = "",
 )
 
 data class Board(
     val id: String,
     val name: String,
-    val icon: Int,
+    val icon: Int?,
     val channels: List<Control>,
-    val warm: Boolean = false,
+    val whole: Boolean = false, // One button for every visible channel.
+    val tone: String = "",
 )
 
 data class Preset(val id: String, val title: String, val icon: Int)
@@ -65,7 +72,6 @@ data class Lamp(
     val control: Control,
     val percent: Int?,
     val presets: List<Preset>,
-    val shade: Color = Color(0xFFFFCF88),
 )
 
 data class Balcony(val control: Control, val evening: String, val morning: String)
@@ -83,6 +89,7 @@ data class HomeView(
     val lamps: List<Lamp>,
     val routines: List<Balcony>,
     val list: Boolean = false,
+    val metered: Boolean = true,
 )
 
 sealed interface HomeAction {
@@ -96,6 +103,8 @@ sealed interface HomeAction {
 
     data class BoardDetails(val id: String) : HomeAction
 
+    data class BoardPower(val id: String, val desiredOn: Boolean) : HomeAction
+
     object Energy : HomeAction
 
     object Refresh : HomeAction
@@ -104,64 +113,14 @@ sealed interface HomeAction {
 
     data class Open(val id: String) : HomeAction
 
+    data class Icon(val id: String) : HomeAction
+
     data class Power(val id: String, val desiredOn: Boolean) : HomeAction
 
     data class Level(val id: String, val percent: Int) : HomeAction
 
     data class Scene(val id: String, val presetId: String) : HomeAction
 }
-
-data class HomePalette(
-    val bg: Color,
-    val surface: Color,
-    val ink: Color,
-    val dim: Color,
-    val line: Color,
-    val active: Color,
-    val track: Color,
-    val badge: Color,
-    val onActive: Color = Color.White,
-    val heroStart: Color = Color(0xFF103B3A),
-    val heroEnd: Color = Color(0xFF236665),
-    val bright: Color = Color(0xFFDCFFA3),
-    val bar: Color = Color(0xFF80DACE),
-)
-
-fun abodePalette(dark: Boolean) =
-    if (dark)
-        HomePalette(
-            Color(0xFF121718),
-            Color(0xFF1F2729),
-            Color(0xFFF0F6F6),
-            Color(0xFFABC0C3),
-            Color(0xFF323F41),
-            Color(0xFF138273),
-            Color(0xFF4C5B60),
-            Color(0xFF163F38),
-        )
-    else
-        HomePalette(
-            Color(0xFFF0F3F5),
-            Color.White,
-            Color(0xFF192629),
-            Color(0xFF5E7075),
-            Color(0xFFECF0F1),
-            Color(0xFF007E6E),
-            Color(0xFFD9E0E3),
-            Color(0xFFDFF6ED),
-        )
-
-// Call only when the existing app selected system/custom accents.
-fun HomePalette.withAccent(c: ColorScheme) =
-    copy(
-        active = c.primary,
-        onActive = c.onPrimary,
-        badge = c.primaryContainer,
-        heroStart = lerp(Color.Black, c.primary, .28f),
-        heroEnd = lerp(Color.Black, c.primary, .55f),
-        bright = lerp(c.tertiary, Color.White, .72f),
-        bar = lerp(c.primary, Color.White, .52f),
-    )
 
 private val Palette = staticCompositionLocalOf { abodePalette(false) }
 private val Drafts = staticCompositionLocalOf { mutableStateMapOf<String, Float>() }
@@ -180,7 +139,6 @@ fun AbodeHome(
     notices: @Composable () -> Unit = {},
 ) {
     val scroll = rememberScrollState()
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val hinge = abode.LocalHinge.current
     val drafts =
         rememberSaveable(
@@ -258,7 +216,7 @@ fun AbodeHome(
                         send(HomeAction.Edit)
                     }
                     Spacer(Modifier.width(4.dp))
-                    RoundButton(R.drawable.abode_ui_plus, "Add device", p.ink, p.surface) {
+                    RoundButton(R.drawable.abode_ui_plus, "Add device", p.active, p.onActive) {
                         send(HomeAction.Add)
                     }
                 }
@@ -270,8 +228,9 @@ fun AbodeHome(
                             else Modifier.width(hinge.first - gutter / 2 - pad),
                             verticalArrangement = Arrangement.spacedBy(gap),
                         ) {
+                            Energy(state, send)
                             Heating(state, send)
-                            Plugs(state.other, true, send) {}
+                            Plugs(state.other, send)
                         }
                         Column(
                             Modifier.weight(1f),
@@ -282,16 +241,10 @@ fun AbodeHome(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                        Energy(state, send)
                         Heating(state, send)
                         Devices(state, send)
-                        val onlyPlugs =
-                            state.heating.isEmpty() &&
-                                state.boards.isEmpty() &&
-                                state.lamps.isEmpty() &&
-                                state.routines.isEmpty()
-                        Plugs(state.other, expanded || onlyPlugs, send, onlyPlugs) {
-                            expanded = !expanded
-                        }
+                        Plugs(state.other, send)
                     }
                 }
             }
@@ -306,10 +259,13 @@ private fun Label(
     w: Int = 600,
     color: Color = p.ink,
     m: Modifier = Modifier,
+    lines: Int = Int.MAX_VALUE,
 ) {
     Text(
         s,
         modifier = m,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
         style =
             TextStyle(
                 color = color,
@@ -361,7 +317,7 @@ private fun Title(name: String, status: String = "", action: (() -> Unit)? = nul
                 status,
                 12,
                 if (action == null) 500 else 650,
-                if (action == null) p.dim else if (p.bg.red < .5f) mint else p.active,
+                if (action == null) p.dim else p.accent,
             )
     }
 }
@@ -369,14 +325,25 @@ private fun Title(name: String, status: String = "", action: (() -> Unit)? = nul
 @Composable private fun Rule() = Spacer(Modifier.fillMaxWidth().height(1.dp).background(p.line))
 
 @Composable
-private fun Badge(icon: Int, bg: Color, fg: Color, sz: Int = 36) {
+private fun Badge(icon: Int, tone: String = "", sz: Int = 36) {
+    val tint = p.tint(icon, tone)
     Box(
-        Modifier.size(sz.dp).background(bg, RoundedCornerShape(12.dp)),
+        Modifier.size(sz.dp).background(tint.container(), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(icon, fg)
+        Glyph(icon, tint)
     }
 }
+
+/** Shows a command in progress. The surrounding control keeps its last reported position. */
+@Composable
+internal fun Working(color: Color, sz: Int) =
+    CircularProgressIndicator(
+        Modifier.size(sz.dp).clearAndSetSemantics {},
+        color = color,
+        strokeWidth = 2.dp,
+        trackColor = Color.Transparent,
+    )
 
 @Composable
 private fun RoundButton(
@@ -385,6 +352,7 @@ private fun RoundButton(
     bg: Color,
     fg: Color,
     enabled: Boolean = true,
+    busy: Boolean = false,
     click: () -> Unit,
 ) {
     Box(
@@ -395,50 +363,54 @@ private fun RoundButton(
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(44.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(icon, fg, 21)
+            if (busy) Working(fg, 21) else Glyph(icon, fg, 21)
         }
     }
 }
+
+private val Control.known: Boolean
+    get() = state != Relay.OFFLINE && state != Relay.UNKNOWN
 
 private val Control.ready: Boolean
     get() = writable && (state == Relay.ON || state == Relay.OFF)
 
 @Composable
 private fun PowerButton(c: Control, send: (HomeAction) -> Unit) {
-    val on = c.state == Relay.ON
+    val on = c.on
     val glyph =
         when (c.state) {
             Relay.UNKNOWN -> R.drawable.abode_ui_circle_help
-            Relay.PENDING -> R.drawable.abode_ui_clock3
             Relay.OFFLINE -> R.drawable.abode_ui_wifi_off
             else -> R.drawable.abode_ui_power
         }
     RoundButton(
         glyph,
         c.name + ", " + c.state.label,
-        if (on) p.active else p.bg,
-        if (on) p.onActive else p.dim,
+        if (on) p.active else p.raised,
+        when {
+            on -> p.onActive
+            c.state == Relay.UNKNOWN -> p.tone(Tone.UNKNOWN)
+            c.state == Relay.OFFLINE -> p.tone(Tone.OFFLINE)
+            else -> p.dim
+        },
         c.ready,
+        c.state == Relay.PENDING,
     ) {
         send(HomeAction.Power(c.id, !on))
     }
 }
 
 @Composable
-private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
-    if (s.heating.isEmpty()) return
+private fun Energy(s: HomeView, send: (HomeAction) -> Unit) {
+    if (!s.metered) return
     val wide = Wide.current
     val colors = p
     Column(
-        Modifier.testTag("heatingHero")
+        Modifier.testTag("energyHero")
             .fillMaxWidth()
             .clip(RoundedCornerShape(21.dp))
             .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0x0c07242b), Color(0xbd0c262c))
-                )
-            )
+            .energyWaves(colors)
             .clickable(role = Role.Button) { send(HomeAction.Energy) }
             .heightIn(min = if (wide) 146.dp else 120.dp)
             .padding(
@@ -450,7 +422,7 @@ private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(R.drawable.abode_ui_zap, p.bright)
             Spacer(Modifier.width(7.dp))
-            Label("Heating today", 14, 550, Color.White, Modifier.weight(1f))
+            Label("Energy today", 14, 550, Color.White, Modifier.weight(1f))
             Glyph(R.drawable.abode_ui_arrow_up_right, Color.White)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -463,9 +435,9 @@ private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
                         Color.White,
                     )
                     if (s.today != "—")
-                        Label(" kWh", 16, 400, Color(0xFFC8E1DA), Modifier.padding(bottom = 5.dp))
+                        Label(" kWh", 16, 400, p.heroDim, Modifier.padding(bottom = 5.dp))
                 }
-                Label(s.powerLine, 12, 450, Color(0xFFBED9D6))
+                Label(s.powerLine, 12, 450, p.heroDim)
             }
             if (LocalDensity.current.fontScale < 1.45f && s.today.length < 7)
                 Canvas(
@@ -491,40 +463,143 @@ private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
                 }
         }
     }
-    Title("Geysers & heater", "${s.heating.count{it.state==Relay.ON}} of ${s.heating.size} on") {
+}
+
+@Composable
+private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
+    if (s.heating.isEmpty()) return
+    val wide = Wide.current
+    Title("Geysers & heater", "${s.heating.count{it.on}} of ${s.heating.size} on") {
         send(HomeAction.Away)
     }
+    if (!Narrow.current) {
+        Tiles(s.heating, Modifier.testTag("heatingRows")) { HeatingCard(it, send) }
+        return
+    }
     Panel(Modifier.testTag("heatingRows")) {
-        Column(
-            Modifier.padding(
-                horizontal = if (wide) 14.dp else 12.dp,
-                vertical = if (wide) 4.dp else 4.dp,
-            )
+        s.heating.forEachIndexed { i, c ->
+            if (i > 0) Rule()
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button) { send(HomeAction.Open(c.id)) }
+                    .padding(horizontal = if (wide) 14.dp else 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeviceBadge(c, send)
+                Column(Modifier.weight(1f)) {
+                    Label(c.name, 14, lines = 2)
+                    Warning(c)
+                }
+                HeatingSwitch(c, send)
+            }
+        }
+    }
+}
+
+/** Icon, switch and name. Anything outside the switch opens the device. */
+@Composable
+private fun HeatingCard(c: Control, send: (HomeAction) -> Unit) {
+    val named = c.icon == null
+    Column(
+        Modifier.fillMaxSize()
+            .clickable(role = Role.Button) { send(HomeAction.Open(c.id)) }
+            .testTag("card-" + c.id)
+            .padding(start = 13.dp, end = 13.dp, top = 6.dp, bottom = 12.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            s.heating.forEachIndexed { i, c ->
-                if (i > 0) Rule()
-                Row(
-                    Modifier.heightIn(min = if (wide) 67.dp else 58.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!Narrow.current) {
-                        Badge(
-                            c.icon,
-                            if (c.state == Relay.ON) p.badge else p.bg,
-                            if (c.state == Relay.ON) if (p.bg.red < .5f) mint else p.active
-                            else p.dim,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Description(
-                        c.name,
-                        listOf(c.state.label, c.detail)
-                            .filter { it.isNotEmpty() }
-                            .joinToString(" · "),
-                    ) {
-                        send(HomeAction.Open(c.id))
-                    }
-                    PowerButton(c, send)
+            DeviceBadge(c, send)
+            // Without an icon the name moves up beside the switch.
+            if (named) Label(c.name, 14, m = Modifier.weight(1f).padding(end = 6.dp), lines = 2)
+            else Spacer(Modifier.weight(1f))
+            HeatingSwitch(c, send)
+        }
+        if (!named) Label(c.name, 14, m = Modifier.padding(top = 3.dp), lines = 2)
+        Warning(c)
+    }
+}
+
+/** Holding the icon opens the icon picker. A tap opens the device, like the rest of the card. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceBadge(c: Control, send: (HomeAction) -> Unit) {
+    if (c.icon == null) return
+    Box(
+        Modifier.size(48.dp)
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onLongClickLabel = "Change icon",
+                onLongClick = { send(HomeAction.Icon(c.id)) },
+                onClick = { send(HomeAction.Open(c.id)) },
+            )
+            .semantics { contentDescription = c.name + " icon" },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Badge(c.icon, c.tone)
+    }
+}
+
+/** Offline and unknown devices show their state in words, never a switch position. */
+@Composable
+private fun HeatingSwitch(c: Control, send: (HomeAction) -> Unit) {
+    if (c.known) {
+        Toggle(c, send)
+        return
+    }
+    val offline = c.state == Relay.OFFLINE
+    val tint = p.tone(if (offline) Tone.OFFLINE else Tone.UNKNOWN)
+    Row(
+        Modifier.background(tint.container(), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Glyph(if (offline) R.drawable.abode_ui_wifi_off else R.drawable.abode_ui_circle_help, tint, 14)
+        Label(c.state.label, 12, 600, tint)
+    }
+}
+
+@Composable
+private fun Warning(c: Control) {
+    if (c.warning.isEmpty()) return
+    val tint = p.tone(Tone.ERROR)
+    Row(
+        Modifier.padding(top = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.padding(top = 1.dp)) { Glyph(R.drawable.abode_ui_triangle_alert, tint, 14) }
+        Label(c.warning, 12, 500, tint)
+    }
+}
+
+/** The card exactly as Home draws it, without any action. */
+@Composable
+internal fun CardPreview(c: Control, palette: HomePalette, modifier: Modifier = Modifier) {
+    CompositionLocalProvider(Palette provides palette) {
+        Box(modifier.clearAndSetSemantics { contentDescription = "Preview of ${c.name}" }) {
+            Panel(Modifier.height(IntrinsicSize.Min)) { HeatingCard(c) {} }
+            // Covers the card so that its controls cannot be used here.
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+        }
+    }
+}
+
+/** Two cards per row at equal heights. An odd last card takes the full width. */
+@Composable
+private fun Tiles(list: List<Control>, m: Modifier, content: @Composable (Control) -> Unit) {
+    val gap = if (Wide.current) 10.dp else 8.dp
+    Column(m.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        list.chunked(2).forEach { pair ->
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                pair.forEach { c ->
+                    key(c.id) { Panel(Modifier.weight(1f).fillMaxHeight()) { content(c) } }
                 }
             }
         }
@@ -532,7 +607,11 @@ private fun Heating(s: HomeView, send: (HomeAction) -> Unit) {
 }
 
 @Composable
-private fun RowScope.Description(name: String, detail: String, click: () -> Unit) {
+private fun RowScope.Description(
+    name: String,
+    detail: String,
+    click: () -> Unit,
+) {
     Column(
         Modifier.weight(1f)
             .heightIn(min = 48.dp)
@@ -543,10 +622,11 @@ private fun RowScope.Description(name: String, detail: String, click: () -> Unit
         Label(name, if (Narrow.current) 13 else 14)
         if (detail.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            val accent = if (p.bg.red < .5f) mint else p.active
+            val accent = p.accent
+            val line = p.status(detail)
             Text(
                 buildAnnotatedString {
-                    append(detail)
+                    append(line)
                     if (detail.startsWith("On ·") && !detail.contains("routine"))
                         addStyle(SpanStyle(accent, fontWeight = FontWeight.Bold), 0, 2)
                 },
@@ -576,6 +656,7 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
                 pair.forEach { b ->
                     Panel(Modifier.weight(1f).testTag("board-" + b.id)) {
                         val wide = Wide.current
+                        val inline = Narrow.current || b.icon == null
                         Column(
                             Modifier.padding(horizontal = if (wide) 14.dp else 11.dp)
                                 .padding(
@@ -589,26 +670,29 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
                                 },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Badge(
-                                    b.icon,
-                                    if (b.warm)
-                                        if (p.bg.red < .5f) Color(0xFF523F28) else Color(0xFFFFF0D9)
-                                    else if (p.bg.red < .5f) Color(0xFF453A55)
-                                    else Color(0xFFF1EBFF),
-                                    if (b.warm) if (p.bg.red < .5f) gold else Color(0xFFAD6205)
-                                    else if (p.bg.red < .5f) lilac else Color(0xFF7758B8),
-                                    36,
-                                )
-                                if (Narrow.current)
+                                if (b.icon != null) Badge(b.icon, b.tone)
+                                if (inline)
                                     Label(
                                         b.name,
                                         14,
-                                        m = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                        m =
+                                            Modifier.weight(1f)
+                                                .padding(
+                                                    start = if (b.icon == null) 0.dp else 8.dp,
+                                                    end = 8.dp,
+                                                ),
                                     )
                                 else Spacer(Modifier.weight(1f))
-                                Label("${b.channels.count{it.state==Relay.ON}} on", 12, 450, p.dim)
+                                Label(
+                                    b.channels.count { it.on }.toString() +
+                                        (if (b.whole) " of ${b.channels.size}" else "") +
+                                        " on",
+                                    12,
+                                    450,
+                                    if (b.channels.any { it.on }) p.accent else p.dim,
+                                )
                             }
-                            if (!Narrow.current)
+                            if (!inline)
                                 Label(
                                     b.name,
                                     if (wide) 14 else 13,
@@ -623,12 +707,14 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
                             else Spacer(Modifier.height(8.dp))
                             if (b.channels.isEmpty())
                                 TextButton(onClick = { send(HomeAction.Edit) }) { Text("Restore") }
-                            b.channels.forEach { c ->
-                                key(c.id) {
-                                    Rule()
-                                    ToggleRow(c, false, send)
+                            if (b.whole && b.channels.isNotEmpty()) WholeButton(b, send)
+                            else
+                                b.channels.forEach { c ->
+                                    key(c.id) {
+                                        Rule()
+                                        ToggleRow(c, false, send)
+                                    }
                                 }
-                            }
                         }
                     }
                 }
@@ -642,12 +728,10 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
         Panel(Modifier.testTag("balcony-" + c.id)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Badge(
-                        R.drawable.abode_ui_sunset,
-                        if (p.bg.red < .5f) Color(0xFF523F28) else Color(0xFFFFF0D9),
-                        if (p.bg.red < .5f) gold else Color(0xFFAD6205),
-                    )
-                    Spacer(Modifier.width(10.dp))
+                    if (c.icon != null) {
+                        Badge(c.icon, c.tone)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Description(c.name, c.detail) { send(HomeAction.Open(c.id)) }
                     PowerButton(c, send)
                 }
@@ -659,14 +743,14 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Glyph(R.drawable.abode_ui_sunset, p.dim, 16)
+                    Glyph(R.drawable.abode_ui_sunset, p.tint(R.drawable.abode_ui_sunset), 16)
                     Label(b.evening, 12, 450, p.dim, Modifier.weight(1f).padding(start = 5.dp))
                     Row(
                         Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        Glyph(R.drawable.abode_ui_sunrise, p.dim, 16)
+                        Glyph(R.drawable.abode_ui_sunrise, p.tint(R.drawable.abode_ui_sunrise), 16)
                         Label(b.morning, 12, 450, p.dim, Modifier.padding(start = 5.dp))
                     }
                 }
@@ -675,10 +759,96 @@ private fun Devices(s: HomeView, send: (HomeAction) -> Unit) {
     }
 }
 
+/** Turns every visible channel off if any is on, otherwise turns them all on. */
+@Composable
+private fun WholeButton(b: Board, send: (HomeAction) -> Unit) {
+    val on = b.channels.any { it.on }
+    val busy = b.channels.any { it.state == Relay.PENDING }
+    val ready = !busy && b.channels.any { it.ready }
+    val offline = b.channels.all { it.state == Relay.OFFLINE }
+    val ink = if (on) p.onActive else p.ink
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (on) p.active else p.raised)
+            .clickable(enabled = ready, role = Role.Button) {
+                send(HomeAction.BoardPower(b.id, !on))
+            }
+            .semantics(mergeDescendants = true) {
+                contentDescription = b.name + ", all switches"
+                if (busy) stateDescription = Relay.PENDING.label
+            }
+            .testTag("whole-" + b.id)
+            .padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (busy) Working(ink, 18)
+            else
+                Glyph(
+                    if (offline) R.drawable.abode_ui_wifi_off else R.drawable.abode_ui_power,
+                    ink,
+                    18,
+                )
+        }
+        Spacer(Modifier.width(8.dp))
+        Label(
+            when {
+                offline -> "Offline"
+                on -> "Turn all off"
+                else -> "Turn all on"
+            },
+            13,
+            650,
+            ink,
+        )
+    }
+}
+
+/** The one switch used by plugs, channels and heating. */
+@Composable
+private fun Toggle(c: Control, send: (HomeAction) -> Unit) {
+    val on = c.on
+    val busy = c.state == Relay.PENDING
+    Box(
+        Modifier.size(48.dp)
+            // A second tap while waiting must neither repeat the command nor reach the card.
+            .then(if (busy) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier)
+            .semantics {
+                contentDescription = c.spoken
+                if (busy) stateDescription = Relay.PENDING.label
+            }
+            .toggleable(value = on, enabled = c.ready, role = Role.Switch) {
+                send(HomeAction.Power(c.id, it))
+            },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Box(
+            Modifier.size(36.dp, 22.dp)
+                .background(
+                    (if (on) p.active else p.track).copy(alpha = if (c.ready || busy) 1f else .45f),
+                    CircleShape,
+                )
+                .padding(3.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier.size(16.dp)
+                    .shadow(1.dp, CircleShape)
+                    .background(if (on) p.onActive else Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) Working(if (on) p.active else p.track, 12)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ToggleRow(c: Control, plug: Boolean, send: (HomeAction) -> Unit) {
-    val on = c.state == Relay.ON
-    val known = c.state == Relay.ON || c.state == Relay.OFF
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (!plug && Wide.current) 49.dp else 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -689,81 +859,52 @@ private fun ToggleRow(c: Control, plug: Boolean, send: (HomeAction) -> Unit) {
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (plug) {
-                Glyph(R.drawable.abode_ui_plug, p.dim, 17)
+            if (c.icon != null && (c.custom || plug && Narrow.current)) {
+                Glyph(c.icon, p.tint(c.icon, c.tone), 17)
                 Spacer(Modifier.width(7.dp))
             }
             Label(
                 c.name,
                 if (Narrow.current) 14 else 13,
                 if (plug) 700 else 400,
-                m = Modifier.weight(1f),
+                m = Modifier.weight(1f).padding(vertical = if (c.custom) 6.dp else 0.dp),
             )
         }
-        if (known)
-            Box(
-                Modifier.size(48.dp)
-                    .semantics { contentDescription = c.spoken }
-                    .toggleable(value = on, enabled = c.ready, role = Role.Switch) {
-                        send(HomeAction.Power(c.id, it))
-                    },
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Box(
-                    Modifier.size(36.dp, 22.dp)
-                        .background(
-                            (if (on) p.active else p.track).copy(alpha = if (c.ready) 1f else .45f),
-                            CircleShape,
-                        )
-                        .padding(3.dp),
-                    contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-                ) {
-                    Box(
-                        Modifier.size(16.dp)
-                            .shadow(1.dp, CircleShape)
-                            .background(if (on) p.onActive else Color.White, CircleShape)
-                    )
-                }
-            }
-        else Label(c.state.label, 12, 500, p.dim, Modifier.widthIn(max = 78.dp))
+        if (c.known) Toggle(c, send)
+        else
+            Label(
+                c.state.label,
+                12,
+                500,
+                p.tone(if (c.state == Relay.OFFLINE) Tone.OFFLINE else Tone.UNKNOWN),
+                Modifier.widthIn(max = 78.dp),
+            )
     }
 }
 
 @Composable
-private fun Plugs(
-    list: List<Control>,
-    expanded: Boolean,
-    send: (HomeAction) -> Unit,
-    only: Boolean = false,
-    expand: () -> Unit,
-) {
+private fun Plugs(list: List<Control>, send: (HomeAction) -> Unit) {
     if (list.isEmpty()) return
-    if (Wide.current || only) Title("Other plugs", "${list.size} devices")
-    else
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(15.dp))
-                .background(p.surface)
-                .clickable(role = Role.Button, onClick = expand)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Label("Other plugs (${list.size})", 13, 550, m = Modifier.weight(1f))
-            Glyph(
-                if (expanded) R.drawable.abode_ui_chevron_up else R.drawable.abode_ui_chevron_down,
-                p.ink,
-            )
-        }
-    if (expanded)
-        Panel(Modifier.testTag("otherPlugs")) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
-                list.forEachIndexed { i, c ->
-                    if (i > 0) Rule()
-                    ToggleRow(c, true, send)
-                }
+    Title("Other plugs", if (list.size == 1) "1 device" else "${list.size} devices")
+    if (!Narrow.current) {
+        Tiles(list, Modifier.testTag("otherPlugs")) { c ->
+            Column(
+                Modifier.fillMaxHeight().padding(horizontal = 13.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                ToggleRow(c, true, send)
             }
         }
+        return
+    }
+    Panel(Modifier.testTag("otherPlugs")) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
+            list.forEachIndexed { i, c ->
+                if (i > 0) Rule()
+                ToggleRow(c, true, send)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -773,8 +914,10 @@ private fun LampPanel(l: Lamp, send: (HomeAction) -> Unit) {
     Panel(Modifier.testTag("lamp-" + c.id)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(R.drawable.abode_ui_lamp_floor, l.shade, Color(0xFF37291E))
-                Spacer(Modifier.width(10.dp))
+                if (c.icon != null) {
+                    Badge(c.icon, c.tone)
+                    Spacer(Modifier.width(10.dp))
+                }
                 Description(c.name, c.detail) { send(HomeAction.Open(c.id)) }
                 PowerButton(c, send)
             }
@@ -835,7 +978,7 @@ private fun LampPanel(l: Lamp, send: (HomeAction) -> Unit) {
                             Modifier.weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(p.bg)
+                                .background(p.raised)
                                 .clickable(enabled = c.ready, role = Role.Button) {
                                     send(HomeAction.Scene(c.id, preset.id))
                                 }
@@ -843,7 +986,7 @@ private fun LampPanel(l: Lamp, send: (HomeAction) -> Unit) {
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Glyph(preset.icon, if (p.bg.red < .5f) mint else p.active, 16)
+                            Glyph(preset.icon, p.tint(preset.icon), 16)
                             Spacer(Modifier.width(5.dp))
                             Label(preset.title, 12, 550)
                         }

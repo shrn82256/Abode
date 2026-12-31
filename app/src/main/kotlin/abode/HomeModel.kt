@@ -3,6 +3,7 @@ package abode
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.*
 import androidx.datastore.preferences.core.*
@@ -11,6 +12,10 @@ import java.io.IOException
 import java.time.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+
+private const val ENERGY_REFRESH_MS = 10 * 60_000L
+private const val ENERGY_MIN_GAP_MS = 2 * 60_000L
+private const val DEVICE_CHECK_MS = 4 * 60_000L
 
 class HomeModel(application: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(application) {
@@ -27,6 +32,11 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
         private set
 
     var busy by mutableStateOf(false)
+    private var energyAt = 0L
+    private var energyReport = 0L
+    private var checkedAt = 0L
+    private var foreground = false
+    private var check: Job? = null
     var historyError by mutableStateOf("")
     var loaded by mutableStateOf(false)
     var controls by mutableStateOf<List<Control>>(emptyList())
@@ -60,6 +70,9 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
 
     val heaters
         get() = active.filter { it.heating }
+
+    val metered
+        get() = active.filter { it.metered }
 
     val failed
         get() = outcomes.keys.filter { failures.containsKey(it) }
@@ -184,7 +197,8 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
                 delay(15000)
                 val prior = today
                 now = System.currentTimeMillis()
-                if (today != prior && loaded) loadEnergy()
+                if (foreground) checkDevices()
+                if (loaded && (today != prior || energyDue())) loadEnergy()
                 if (loaded) monitor(app, controls, prefs, now)
             }
         }
@@ -236,8 +250,46 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
         }
     }
 
+    fun foreground(active: Boolean) {
+        foreground = active
+        if (active) now = System.currentTimeMillis()
+    }
+
+    /** Reports can be missed while Abode stays open, so confirm states with the cloud. */
+    private fun checkDevices() {
+        if (demo || !loaded || busy || pairing != null || pending.isNotEmpty()) return
+        val clock = SystemClock.elapsedRealtime()
+        val recent =
+            clock - checkedAt < DEVICE_CHECK_MS ||
+                now - session.value.refresh in 0 until DEVICE_CHECK_MS
+        if (recent || check?.isActive == true) return
+        checkedAt = clock
+        check =
+            viewModelScope.launch {
+                try {
+                    api.refresh()
+                    now = System.currentTimeMillis()
+                } catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    // The provider marks the inventory as failed, which Home already explains.
+                    issue("Check devices", e)
+                }
+            }
+    }
+
+    private fun latestEnergyReport() = metered.maxOfOrNull { it.energyReportedAt } ?: 0L
+
+    private fun energyDue(): Boolean {
+        if (demo || !foreground || metered.isEmpty()) return false
+        val elapsed = SystemClock.elapsedRealtime() - energyAt
+        return elapsed > ENERGY_REFRESH_MS ||
+            elapsed > ENERGY_MIN_GAP_MS && latestEnergyReport() > energyReport
+    }
+
     fun loadEnergy() {
         val scope = owner
+        energyAt = SystemClock.elapsedRealtime()
+        energyReport = latestEnergyReport()
         sync?.cancel()
         sync =
             launchTask("Energy") {
@@ -247,11 +299,11 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
                     if (scope == owner && rows.isNotEmpty()) db.store(rows)
                     if (!demo && rows.none { it.value != null })
                         historyError =
-                            "No verified daily readings. Check metering support and statistics access."
+                            "No daily readings yet. A plug must measure energy and have used some."
                 } catch (e: Exception) {
                     if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     historyError =
-                        "History unavailable. Check the statistics module, units, home zone and entitlement. Cached readings may be stale."
+                        "Could not load energy history. Earlier readings may be out of date."
                     issue("Load statistics", e)
                 }
             }
@@ -300,7 +352,31 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
         }
     }
 
-    fun send(c: Control, value: IntentValue) {
+    // Timing only. Never log names, identifiers or commanded values.
+    private fun logOutcome(op: Operation, c: Control?) {
+        val elapsed = System.currentTimeMillis() - op.sent
+        if (c != null && op.confirmed(c)) {
+            Log.i("Abode", "Command confirmed by report in $elapsed ms")
+            return
+        }
+        val evidence =
+            op.target.map { (id, value) ->
+                val r = c?.reports?.get(id)
+                if (r == null) "no report"
+                else
+                    "${r.source}, matching ${r.value == value}, new ${r != op.baseline[id]}, " +
+                        "stamped ${r.at - op.sent} ms from dispatch"
+            }
+        Log.w("Abode", "Command unconfirmed after $elapsed ms ($evidence)")
+    }
+
+    fun send(c: Control, value: IntentValue) = send(c, value) { api.publish(c, it) }
+
+    private fun send(
+        c: Control,
+        value: IntentValue,
+        publish: suspend (Map<String, Any>) -> Unit,
+    ) {
         val scope = owner
         if (c.key in pending || c !in controls || scope.isBlank() || session.value.scope != scope)
             return
@@ -311,12 +387,10 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
             outcomes[key] = reason
         }
         if (!c.online) return reject("Offline · unconfirmed")
-        if (!demo && value.power == true && c.kind == Kind.PLUG && !c.approved)
-            return reject("Review remote ON in device details")
         if (
             value.seconds != null &&
                 value.seconds > 0 &&
-                c.current(System.currentTimeMillis()) != true
+                c.current != true
         )
             return reject("Countdown requires a recent ON report")
         val target =
@@ -345,7 +419,7 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
                 withTimeoutOrNull(commandTimeoutMs) {
                     // A DP report can arrive before the publish callback, or without one.
                     val publisher =
-                        launch(start = CoroutineStart.UNDISPATCHED) { api.publish(c, target) }
+                        launch(start = CoroutineStart.UNDISPATCHED) { publish(target) }
                     try {
                         session.first { s ->
                             s.scope != scope ||
@@ -361,6 +435,7 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
                 if (current()) error = issue("Command", e)
             } finally {
                 if (current()) {
+                    logOutcome(op, session.value.controls.find { it.key == key })
                     if (confirmed(session.value)) outcomes[key] = "Reported"
                     else {
                         awaitingReport[key] = op
@@ -375,6 +450,24 @@ class HomeModel(application: Application, private val saved: SavedStateHandle) :
             if (awaitingReport[key]?.id == op.id && owner == scope && session.value.scope == scope)
                 refresh()
         }
+    }
+
+    /**
+     * Switch one panel's channels with a single command. Channels already in the requested state are
+     * left out, because an unchanged switch may not report again and would look unconfirmed.
+     */
+    fun board(channels: List<Control>, on: Boolean) {
+        if (channels.any { it.key in pending }) return
+        val value = IntentValue(on)
+        val changing =
+            channels.filter { it.current != on && it.schema[it.relay]?.writable == true }
+        val first = changing.firstOrNull() ?: return
+        require(changing.all { it.device == first.device })
+        lastGroup = changing.map { it.key }.toSet()
+        val combined = changing.flatMap { it.encode(value).toList() }.toMap()
+        val request =
+            viewModelScope.async(start = CoroutineStart.LAZY) { api.publish(first, combined) }
+        changing.forEach { c -> send(c, value) { request.await() } }
     }
 
     fun group(list: List<Control>, value: IntentValue) {

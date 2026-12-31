@@ -100,7 +100,6 @@ fun previewHome() =
                         Control("kitchen-board-2", "Ceiling", Relay.ON),
                         Control("kitchen-board-4", "Counter", Relay.OFF),
                     ),
-                    warm = true,
                 ),
             ),
         hidden = 2,

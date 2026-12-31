@@ -57,8 +57,22 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
         on: Boolean = false,
         enabled: Boolean = true,
         kind: String = "check",
+        busy: Boolean = false,
         run: () -> Unit,
-    ) = part(UiPart(kind, t, d, icon, click(run), tone, if (on) "1" else "0", enabled = enabled))
+    ) =
+        part(
+            UiPart(
+                kind,
+                t,
+                d,
+                icon,
+                click(run),
+                tone,
+                if (on) "1" else "0",
+                enabled = enabled,
+                busy = busy,
+            )
+        )
 
     fun button(
         t: String,
@@ -90,6 +104,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
         icon: String,
         tone: String = "",
         enabled: Boolean = true,
+        busy: Boolean = false,
         run: (() -> Unit)? = null,
     ) =
         part(
@@ -102,6 +117,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
                 tone,
                 if (run == null) "" else "Power",
                 enabled = enabled,
+                busy = busy,
             )
         )
 
@@ -175,6 +191,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
         icon: String,
         on: Boolean,
         primary: () -> Unit,
+        tone: String = "mint",
         secondary: () -> Unit,
     ) =
         part(
@@ -184,7 +201,7 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
                 detail,
                 icon,
                 click(primary),
-                "mint",
+                tone,
                 if (on) "1" else "0",
                 secondary = click(secondary),
             )
@@ -194,27 +211,26 @@ internal class Parts(val events: MutableMap<String, (UiIntent) -> Unit>) {
         c: Control,
         m: HomeModel,
         detail: String,
-        ask: ((Control) -> Unit)? = null,
         open: () -> Unit,
     ) {
-        val on = c.current(m.now)
-        if (on == null || c.key in m.pending || c.schema[c.relay]?.writable != true)
-            row(c.title, if (c.key in m.pending) "Pending" else c.status(m.now), "Plug", run = open)
+        val on = c.current
+        val busy = c.key in m.pending
+        val look = m.prefs.look(c)
+        if (on == null || c.schema[c.relay]?.writable != true)
+            row(c.title, c.status(m.now), look.icon, look.tone, run = open)
         else
             part(
                 UiPart(
                     "power",
                     c.title,
                     detail,
-                    "Plug",
+                    look.icon,
                     click(open),
-                    "mint",
+                    look.tone,
                     if (on) "1" else "0",
-                    secondary =
-                        click {
-                            if (!on && c.kind == Kind.PLUG && ask != null) ask(c)
-                            else m.send(c, IntentValue(!on))
-                        },
+                    secondary = click { m.send(c, IntentValue(!on)) },
+                    enabled = !busy,
+                    busy = busy,
                 )
             )
     }

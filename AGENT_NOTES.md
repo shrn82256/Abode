@@ -18,6 +18,8 @@ The combo bean constructor retains the scan object and does not fill the public 
 
 NearbyScanner uses Tuya SINGLE scanning for unbound Wi-Fi combo devices, optional product name lookup and Android Wi-Fi scans for recent, recognisable open hotspots. Discovery requires an active foreground Add device route.
 
+Daily statistics use the public `thingsmart-businessapiextensionkit` artifact, not the larger `thingsmart-expansion-sdk` that lists it. It calls `thing.m.dp.rang.stat.day.list` 2.0. Requests repeated within about 50 ms return FREQUENCY_LIMIT_ERROR.
+
 ### Pairing
 
 PairSession holds temporary credentials, ticket and attempt state in memory. AddDevice renders recovery and retires it on explicit exit. The activity ViewModel survives window changes. Do not move an activation error into HomeModel.message or Session.message. HomeWifi persists only an explicit save, encrypted per account and home with Android Keystore. Verify the activation ID before updating a device.
@@ -26,6 +28,8 @@ PairSession holds temporary credentials, ticket and attempt state in memory. Add
 
 HomeModel.send starts one publish and observes reports concurrently. Cancelling the coroutine that waits for a publish result does not undo the original command. Reconciliation watches only the latest unresolved operation for each control for up to 60 seconds from dispatch. No command is replayed. Synthetic delay hooks stay in demo.
 
+`registerDeviceListener` passes reports through `convertIdToCodeMap`, so a relay change arrives as `switch_1` with no matching time. The provider uses `registerDevListener` with raw DP IDs.
+
 Reports can share one timestamp. `Reading.supersedes` lets a later live event with a different value win such a tie. Cloud snapshots, duplicates and older events still lose. Tuya can round a time down to a whole second and still send it in milliseconds, so `sdkReading` checks the value itself.
 
 HomeModel logs one `Abode` line per command with elapsed time and, on failure, the report source and offset from dispatch. It contains no names, identifiers or commanded values.
@@ -33,6 +37,16 @@ HomeModel logs one `Abode` line per command with elapsed time and, on failure, t
 ### Interface
 
 MainActivity retains the single navigation host and adaptive insets. FeaturePage dispatches stable route and control keys. Pages binds UI events to scoped callbacks. Screen drafts live above the pane layout. The account and Wi-Fi editors use secure windows. Room navigation deduplicates only matching route and item pairs.
+
+`Working` draws the spinner in toggles and power buttons. The view `Control.on` carries the last report while the state is PENDING. The Compose test clock freezes the animation, so captures show a short static arc.
+
+`abodePalette(dark, amoled, system, custom)` builds the whole palette and `scheme()` maps it onto Material roles. Accents are lightened or deepened until text reads at 4.5:1, so a raw custom colour may differ slightly from its hex value. The sunrise, sunset and lamp backdrops stay dark in every theme because they carry white text. The lamp preview takes `#RRGGBB@percent` per bulb, where `@0` means no light.
+
+### Icons
+
+`tools/icons.py <lucide-static icons directory>` writes the `abode_icon_*` drawables and the generated table in `home/IconLibrary.kt`. The current set came from lucide-static 1.97.0 plus the original drawings in the script's `OWN` table. Drawables that already existed as `abode_ui_*` are reused.
+
+`IconChoice` stores `icon:`, `iconHidden:`, `iconColour:` and `iconHex:` followed by the target, plus `recentIcons`, in the scoped preferences. An unknown icon ID falls back to the automatic icon. Plug tiles and channel rows on Home show an icon only when one was chosen. The picker scrolls to its search field whenever the height changes, because the keyboard resizes the page after focus.
 
 ### Captures
 

@@ -47,8 +47,8 @@ class HomeWidget : AppWidgetProvider() {
 
 fun monitor(app: AbodeApp, items: List<Control>, prefs: Options, now: Long) {
     val chosen = items.filter { it.quick && !it.hidden }
-    val active = chosen.count { it.current(now) == true }
-    val unknown = chosen.count { it.current(now) == null }
+    val active = chosen.count { it.current == true }
+    val unknown = chosen.count { it.current == null }
     val title = app.getString(R.string.abode_name)
     val snapshot =
         if (chosen.isEmpty()) "Open home"
@@ -73,7 +73,7 @@ fun monitor(app: AbodeApp, items: List<Control>, prefs: Options, now: Long) {
     val reasons =
         chosen.mapNotNull { c ->
             val name = "since:" + c.key
-            if (c.current(now) != true) {
+            if (c.current != true) {
                 if (alerted.contains(name)) alerted.edit().remove(name).apply()
                 if (!c.online && prefs["offlineAlerts"] != "false") "Offline" else null
             } else {

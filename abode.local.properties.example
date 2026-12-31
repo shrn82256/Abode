@@ -6,8 +6,5 @@ ABODE_TUYA_APP_SECRET=
 ABODE_TUYA_SECURITY_AAR=
 # Choose the application ID before registering the SDK app.
 ABODE_LIVE_APPLICATION_ID=in.shrn82256.abode
-# Optional, only if Tuya supplies the statistics module and confirms its contract.
-ABODE_STATS_AAR=
-ABODE_STATS_CLASS=
-ABODE_STATS_ZONE=
-ABODE_STATS_UNIT=
+# Optional debug signer shared between workstations. Blank uses the default Android debug keystore.
+ABODE_DEBUG_KEYSTORE=

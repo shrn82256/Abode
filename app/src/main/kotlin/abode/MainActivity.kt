@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -40,6 +39,16 @@ import java.time.*
 class MainActivity : ComponentActivity() {
     private val model: HomeModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        model.foreground(true)
+    }
+
+    override fun onStop() {
+        model.foreground(false)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -56,89 +65,13 @@ class MainActivity : ComponentActivity() {
             val theme = prefs["theme"] ?: "System"
             val dark =
                 theme == "Dark" || theme == "AMOLED" || theme == "System" && isSystemInDarkTheme()
-            val dynamic = Build.VERSION.SDK_INT >= 31 && prefs["dynamic"] == "true"
-            val palette =
-                when {
-                    dynamic && Build.VERSION.SDK_INT >= 31 ->
-                        if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-                    dark ->
-                        darkColorScheme(
-                            primary = Color(0xff65dbc6),
-                            background = Color(0xff111819),
-                            surface = Color(0xff202829),
-                            onSurface = Color(0xffedf5f5),
-                            onBackground = Color(0xffedf5f5),
-                            onSurfaceVariant = Color(0xffb4c6cb),
-                            outlineVariant = Color(0xff344244),
-                        )
-                    else ->
-                        lightColorScheme(
-                            primary = Color(0xff007d70),
-                            background = Color(0xffeff3f5),
-                            surface = Color.White,
-                            onSurface = Color(0xff172629),
-                            onBackground = Color(0xff172629),
-                            onSurfaceVariant = Color(0xff50666e),
-                            outlineVariant = Color(0xffe1e8eb),
-                        )
-                }
-            val accent =
-                if (dynamic) palette.primary else hex(prefs["accent"].orEmpty()) ?: palette.primary
-            val primary =
-                if (dark && accent.luminance() < 0.25f) lerp(accent, Color.White, .55f)
-                else if (!dark && accent.luminance() > .18f) lerp(accent, Color.Black, .60f)
-                else accent
-            val baseScheme =
-                palette.copy(
-                    primary = primary,
-                    onPrimary = if (primary.luminance() > .18f) Color.Black else Color.White,
-                    background =
-                        when {
-                            theme == "AMOLED" -> Color.Black
-                            dynamic ->
-                                lerp(
-                                    palette.background,
-                                    palette.onBackground,
-                                    if (dark) .01f else .05f,
-                                )
-                            else -> palette.background
-                        },
-                    surface =
-                        when {
-                            theme == "AMOLED" -> Color(0xff101414)
-                            dynamic && dark -> palette.surfaceContainerHigh
-                            dynamic -> palette.surfaceContainerLowest
-                            else -> palette.surface
-                        },
-                    outlineVariant = lerp(palette.surface, palette.onSurface, .12f),
-                )
-            val original = abodePalette(dark)
-            val adjusted =
-                if (dynamic || "accent" in prefs) original.withAccent(baseScheme) else original
+            val system =
+                if (Build.VERSION.SDK_INT >= 31 && usesSystemColours(prefs, Build.VERSION.SDK_INT))
+                    if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+                else null
             val design =
-                adjusted.copy(
-                    bg = if (dynamic || theme == "AMOLED") baseScheme.background else original.bg,
-                    surface =
-                        if (dynamic || theme == "AMOLED") baseScheme.surface else original.surface,
-                    dim = if (dynamic) baseScheme.onSurfaceVariant else original.dim,
-                    ink = if (dynamic) baseScheme.onSurface else original.ink,
-                    line = if (dynamic) baseScheme.outlineVariant else original.line,
-                )
-            val scheme =
-                baseScheme.copy(
-                    background = design.bg,
-                    surface = design.surface,
-                    onSurface = design.ink,
-                    onBackground = design.ink,
-                    onSurfaceVariant = design.dim,
-                    outlineVariant = design.line,
-                    primary =
-                        if (dark && !dynamic && "accent" !in prefs) Color(0xff86e7cb)
-                        else design.active,
-                    onPrimary =
-                        if (dark && !dynamic && "accent" !in prefs) Color(0xff143932)
-                        else design.onActive,
-                )
+                abodePalette(dark, theme == "AMOLED", system, hex(prefs["accent"].orEmpty()))
+            val scheme = design.scheme(system)
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView)
                     .isAppearanceLightStatusBars = !dark
@@ -289,6 +222,7 @@ private fun AppNavigation() {
                     "All",
                     "Channel",
                     "DeviceSettings",
+                    "Icon",
                     "Details",
                     "Widgets",
                     "Diagnostics",
@@ -301,7 +235,6 @@ private fun AppNavigation() {
                     "Help",
                     "Advanced",
                     "Results",
-                    "Confirm",
                     "Recovery",
                 )
                 .forEach { page ->
@@ -469,7 +402,13 @@ fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
                 .padding(3.dp),
             contentAlignment = if (value) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            Box(Modifier.size(16.dp).background(Color.White, CircleShape))
+            Box(
+                Modifier.size(16.dp)
+                    .background(
+                        if (value) LocalDesign.current.onActive else Color.White,
+                        CircleShape,
+                    )
+            )
         }
     }
 }

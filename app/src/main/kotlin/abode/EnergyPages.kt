@@ -17,7 +17,7 @@ internal fun Parts.meter(m: HomeModel, items: List<Control>, range: Range, label
     val days = range.days(m.today)
     val sum = m.history.coverage(keys, days)
     val bars =
-        if (m.demo && range == Range.TODAY && items == m.heaters && items.size == 3) m.api.demoBars
+        if (m.demo && range == Range.TODAY && items == m.metered && items.size == 3) m.api.demoBars
         else
             chartSamples(
                 days.map { day ->
@@ -55,7 +55,7 @@ internal fun EnergyPages(c: Control?, exportFirst: Boolean) {
     val base = if (c == null) "energy" else "perEnergy"
     var page by rememberSaveable { mutableStateOf(if (exportFirst) "export" else base) }
     val back: () -> Unit = { if (page == base || exportFirst) leave() else page = base }
-    val items = if (c == null) m.heaters else listOf(c)
+    val items = if (c == null) m.metered else listOf(c)
     val plugs = m.controls.filter { it.kind == Kind.PLUG }
     val keys = items.map { it.key }
     var range by rememberSaveable { mutableStateOf(Range.TODAY) }
@@ -90,13 +90,15 @@ internal fun EnergyPages(c: Control?, exportFirst: Boolean) {
     fun Parts.byAppliance() {
         title("By appliance")
         panel {
-            items.forEach { d ->
-                val amount = m.history.coverage(listOf(d.key), days)
+            val amounts = items.associateWith { m.history.coverage(listOf(it.key), days) }
+            items.sortedByDescending { amounts.getValue(it).kWh ?: -BigDecimal.ONE }.forEach { d ->
+                val amount = amounts.getValue(d)
+                val look = m.prefs.look(d)
                 row(
                     d.title,
                     if (amount.complete) d.status(m.now) else "Missing intervals",
-                    d.glyph,
-                    "gold",
+                    look.icon,
+                    look.tone,
                     (amount.kWh?.display() ?: "—") + " kWh",
                 ) {
                     open("Energy", d.key)
@@ -119,7 +121,8 @@ internal fun EnergyPages(c: Control?, exportFirst: Boolean) {
                     title("Appliances")
                     panel {
                         plugs.forEach { d ->
-                            choice(d.title, d.room, d.glyph, on = d.key in selected) {
+                            val look = m.prefs.look(d)
+                            choice(d.title, d.room, look.icon, look.tone, on = d.key in selected) {
                                 selected =
                                     if (d.key in selected) selected - d.key else selected + d.key
                             }
@@ -316,7 +319,7 @@ internal fun EnergyPages(c: Control?, exportFirst: Boolean) {
         else ->
             Screen(
                 if (!sum.complete) "gaps" else base,
-                c?.title ?: "Heating energy",
+                c?.title ?: "Energy",
                 m.zone.id,
                 back = back,
                 left = {
@@ -331,7 +334,7 @@ internal fun EnergyPages(c: Control?, exportFirst: Boolean) {
                         banner(
                             "Partial coverage",
                             m.historyError.ifBlank {
-                                if (items.isEmpty()) "Choose heating plugs in device settings."
+                                if (items.isEmpty()) "None of your plugs measure energy."
                                 else
                                     "Some readings are missing. Totals cover available intervals only."
                             },

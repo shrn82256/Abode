@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +55,7 @@ data class UiPart(
     val children: List<UiPart> = emptyList(),
     val secondary: String = "",
     val enabled: Boolean = true,
+    val busy: Boolean = false,
     val content: (@Composable () -> Unit)? = null,
 )
 
@@ -64,19 +67,10 @@ private data class Design(
     val narrow: Boolean,
     val send: (UiIntent) -> Unit,
 ) {
-    val dark = p.ink.red > p.bg.red
     val gap = if (wide) 14.dp else 10.dp
 
-    fun tint(t: String) =
-        when (t) {
-            "gold",
-            "lamp" -> if (dark) Color(0xFFFFCE84) else Color(0xFFA96008)
-            "rose",
-            "danger" -> if (dark) Color(0xFFFF9EAA) else Color(0xFFAD3244)
-            "sky" -> if (dark) Color(0xFF92C9FF) else Color(0xFF3373A9)
-            "lilac" -> if (dark) Color(0xFFC7AAFF) else Color(0xFF7758B8)
-            else -> if (dark) p.bar else p.active
-        }
+    fun tint(name: String, icon: String = "") =
+        p.tint(icon.takeIf { it.isNotEmpty() }?.let(::glyphId), name)
 
     fun act(key: String) {
         if (key.isNotEmpty()) send(UiIntent(key))
@@ -90,6 +84,29 @@ private val u: Design
 private fun hexColour(hex: String): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
 
+/** A reported bulb as #RRGGBB, followed by @percent when it reports a brightness. */
+private fun bulb(value: String): Pair<Color, Float> {
+    val level = value.substringAfter('@', "50").toFloatOrNull() ?: 50f
+    return hexColour(value.substringBefore('@')) to (level / 100f).coerceIn(0f, 1f)
+}
+
+/** Tints the stage with the mean of the lit bulbs. An unlit lamp leaves it neutral. */
+private fun Modifier.ambient(bulbs: List<Pair<Color, Float>>) = drawBehind {
+    val total = bulbs.sumOf { it.second.toDouble() }.toFloat()
+    if (total > 0f) {
+        fun mean(channel: (Color) -> Float) =
+            bulbs.sumOf { (c, level) -> (channel(c) * level).toDouble() }.toFloat() / total
+        val glow = Color(mean { it.red }, mean { it.green }, mean { it.blue })
+        drawRect(
+            Brush.radialGradient(
+                listOf(glow.copy(alpha = .05f + .15f * total / bulbs.size), Color.Transparent),
+                Offset(size.width / 2, size.height * .3f),
+                size.width * .7f,
+            )
+        )
+    }
+}
+
 private val card = RoundedCornerShape(21.dp)
 
 private fun Modifier.tap(s: Design, k: String, enabled: Boolean = true): Modifier =
@@ -98,6 +115,15 @@ private fun Modifier.tap(s: Design, k: String, enabled: Boolean = true): Modifie
 @Composable
 private fun Txt(
     text: String,
+    mod: Modifier = Modifier,
+    size: Int = 14,
+    weight: Int = 560,
+    color: Color = u.p.ink,
+) = Txt(AnnotatedString(text), mod, size, weight, color)
+
+@Composable
+private fun Txt(
+    text: AnnotatedString,
     mod: Modifier = Modifier,
     size: Int = 14,
     weight: Int = 560,
@@ -126,16 +152,12 @@ private fun G(n: String, c: Color = u.p.ink, sz: Int = 19, desc: String? = null)
 private fun Stamp(n: UiPart) {
     if (n.icon.isBlank()) return
     val s = u
-    val c = s.tint(n.tone)
+    val c = s.tint(n.tone, n.icon)
     Box(
-        Modifier.size(36.dp)
-            .background(
-                if (n.tone == "lamp") Color(0xFFFFCF88) else c.copy(alpha = .15f),
-                RoundedCornerShape(12.dp),
-            ),
+        Modifier.size(36.dp).background(c.container(), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        G(n.icon, if (n.tone == "lamp") Color(0xFF483011) else c)
+        G(n.icon, c)
     }
 }
 
@@ -148,6 +170,7 @@ private fun CircleAction(
     inverse: Boolean = false,
     enabled: Boolean = true,
     hero: Boolean = false,
+    busy: Boolean = false,
 ) {
     val s = u
     Box(
@@ -158,27 +181,31 @@ private fun CircleAction(
             Modifier.size(44.dp)
                 .background(
                     when {
-                        hero && active -> Color.White
-                        inverse -> s.p.ink
-                        active -> s.p.active
-                        icon == "Power" -> s.p.bg
+                        hero && active -> s.p.bright
+                        inverse || active -> s.p.active
+                        icon == "Power" -> s.p.raised
                         else -> s.p.surface
                     },
                     CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            G(
-                icon,
+            val tint =
                 when {
-                    hero && active -> s.p.active
-                    inverse -> s.p.bg
-                    active -> s.p.onActive
+                    hero && active -> s.p.heroStart
+                    inverse || active -> s.p.onActive
                     else -> s.p.ink
-                },
-                21,
-                label,
-            )
+                }
+            if (busy)
+                Box(
+                    Modifier.semantics {
+                        contentDescription = label
+                        stateDescription = "Pending"
+                    }
+                ) {
+                    Working(tint, 21)
+                }
+            else G(icon, tint, 21, label)
         }
     }
 }
@@ -197,12 +224,12 @@ private fun Pill(
             selected -> p.badge
             n.tone == "primary" -> p.active
             n.tone == "danger" -> s.tint("rose").copy(alpha = .12f)
-            inside -> p.bg
+            inside -> p.raised
             else -> p.surface
         }
     val fg =
         when {
-            selected -> s.tint("mint")
+            selected -> p.accent
             n.tone == "primary" -> p.onActive
             n.tone == "danger" -> s.tint("rose")
             else -> p.ink
@@ -218,13 +245,13 @@ private fun Pill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
-        G(n.icon, if (n.tone == "soft") s.tint("mint") else fg, 17)
+        G(n.icon, if (n.tone == "soft") s.tint("", n.icon) else fg, 17)
         Txt(n.title, size = if (n.kind == "option" || inside) 12 else 14, color = fg)
     }
 }
 
 @Composable
-private fun Lever(on: Boolean) {
+private fun Lever(on: Boolean, busy: Boolean = false) {
     val p = u.p
     Box(
         Modifier.size(36.dp, 22.dp)
@@ -233,7 +260,12 @@ private fun Lever(on: Boolean) {
             .padding(3.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(16.dp).background(Color.White, CircleShape))
+        Box(
+            Modifier.size(16.dp).background(if (on) p.onActive else Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) Working(if (on) p.active else p.track, 12)
+        }
     }
 }
 
@@ -257,7 +289,8 @@ private fun DividerLine() {
 private fun Info(n: UiPart) {
     Column {
         Txt(n.title, weight = 620)
-        if (n.detail.isNotEmpty()) Txt(n.detail, size = 12, weight = 430, color = u.p.dim)
+        if (n.detail.isNotEmpty())
+            Txt(u.p.status(n.detail), size = 12, weight = 430, color = u.p.dim)
     }
 }
 
@@ -294,7 +327,7 @@ private fun ItemRow(n: UiPart) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (n.kind == "mini") G(n.icon, p.dim, 17)
+            if (n.kind == "mini") G(n.icon, s.tint(n.tone, n.icon), 17)
             else if (n.kind != "visibility" && !(n.kind == "power" && s.narrow)) Stamp(n)
             Column(Modifier.weight(1f)) { Info(n) }
         }
@@ -306,6 +339,7 @@ private fun ItemRow(n: UiPart) {
                     n.secondary.ifBlank { if (n.action == "lamp") "lampPower" else "power:" + key },
                     active = on,
                     enabled = n.enabled,
+                    busy = n.busy,
                 )
             "rule",
             "mini" ->
@@ -333,12 +367,18 @@ private fun ItemRow(n: UiPart) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Txt(if (on) "Visible" else "Hidden", size = 12, color = s.tint("mint"))
-                    G(n.icon, s.tint("mint"), 17)
+                    Txt(if (on) "Visible" else "Hidden", size = 12, color = p.accent)
+                    G(n.icon, p.accent, 17)
                 }
             "toggle",
             "switch" ->
-                Box(Modifier.semantics { stateDescription = if (on) "On" else "Off" }) { Lever(on) }
+                Box(
+                    Modifier.semantics {
+                        stateDescription = if (n.busy) "Pending" else if (on) "On" else "Off"
+                    }
+                ) {
+                    Lever(on, n.busy)
+                }
             "check" ->
                 Box(
                     Modifier.size(22.dp)
@@ -366,16 +406,17 @@ private fun ItemRow(n: UiPart) {
 private fun HeroBlock(n: UiPart) {
     val s = u
     val p = s.p
-    val gradient =
-        when (n.tone) {
-            "evening" -> listOf(Color(0xFF30243F), Color(0xFF614267), Color(0xFFDC7960))
-            "muted" -> listOf(Color(0xFF263B41), Color(0xFF475961))
-            else -> listOf(p.heroEnd, p.heroStart)
+    val backdrop =
+        when {
+            n.tone == "sunrise" || n.tone == "sunset" -> Modifier.sky(n.tone == "sunrise")
+            n.tone == "muted" -> Modifier.background(Brush.verticalGradient(quiet))
+            else -> Modifier.background(Brush.linearGradient(listOf(p.heroStart, p.heroEnd)))
         }
     Column(
         Modifier.fillMaxWidth()
             .clip(card)
-            .background(Brush.verticalGradient(gradient))
+            .then(backdrop)
+            .then(if (n.kind == "meter") Modifier.energyWaves(p) else Modifier)
             .then(if (n.value != "Power") Modifier.tap(s, n.action, n.enabled) else Modifier)
             .heightIn(min = if (n.kind == "meter") if (s.wide) 146.dp else 121.dp else 162.dp)
             .padding(18.dp),
@@ -392,7 +433,7 @@ private fun HeroBlock(n: UiPart) {
                     Modifier.size(62.dp).clip(RoundedCornerShape(18.dp)),
                 )
             else if (n.kind == "meter") G(n.icon, p.bright, 19)
-            else
+            else if (n.icon.isNotEmpty())
                 Box(
                     Modifier.size(41.dp)
                         .background(Color.White.copy(alpha = .15f), RoundedCornerShape(14.dp)),
@@ -409,6 +450,7 @@ private fun HeroBlock(n: UiPart) {
                     n.title == "On",
                     enabled = n.enabled,
                     hero = true,
+                    busy = n.busy,
                 )
             else if (n.action.isNotBlank()) G("ArrowUpRight", Color.White)
         }
@@ -431,7 +473,7 @@ private fun HeroBlock(n: UiPart) {
                     Modifier.padding(top = 4.dp),
                     size = 13,
                     weight = 430,
-                    color = Color(0xFFDCFAF4),
+                    color = if (n.tone == "sunrise" || n.tone == "sunset") Color.White else p.heroDim,
                 )
             }
             if (n.kind == "meter") {
@@ -460,16 +502,16 @@ private fun HeroBlock(n: UiPart) {
 
 @Composable
 private fun LampArt(n: UiPart) {
-    val s = u
+    val bulbs = n.tone.split(',').map(::bulb)
     Column(
         Modifier.fillMaxWidth()
             .clip(card)
-            .background(Color(0xFF1A3033))
+            .background(stage)
+            .ambient(bulbs)
             .padding(horizontal = 17.dp, vertical = 12.dp)
     ) {
-        val colors = n.tone.split(',').map { hexColour(it) }
         Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-            colors.take(3).forEachIndexed { j, c ->
+            bulbs.take(3).forEachIndexed { j, (c, level) ->
                 val pos =
                     Offset(
                         size.width * listOf(.5f, .24f, .76f)[j],
@@ -479,7 +521,7 @@ private fun LampArt(n: UiPart) {
                 drawLine(Color.LightGray, Offset(pos.x, 0f), pos, 1.5.dp.toPx())
                 drawCircle(
                     Brush.radialGradient(
-                        listOf(c.copy(alpha = .54f), Color.Transparent),
+                        listOf(c.copy(alpha = .2f + .4f * level), Color.Transparent),
                         pos,
                         r * 3.7f,
                     ),
@@ -503,7 +545,14 @@ private fun LampArt(n: UiPart) {
                 Txt(n.title, size = 17, color = Color.White)
                 Txt(n.detail, size = 12, color = Color.LightGray)
             }
-            CircleAction("Power", n.title, n.action, n.value == "1", enabled = n.enabled)
+            CircleAction(
+                "Power",
+                n.title,
+                n.action,
+                n.value == "1",
+                enabled = n.enabled,
+                busy = n.busy,
+            )
         }
     }
 }
@@ -606,7 +655,7 @@ private fun PartView(n: UiPart, inside: Boolean = false) {
                         Modifier.tap(s, n.action).padding(vertical = 4.dp),
                         12,
                         520,
-                        if (n.action.isEmpty()) p.dim else s.tint("mint"),
+                        if (n.action.isEmpty()) p.dim else p.accent,
                     )
             }
         "note" -> Txt(n.title, full.padding(horizontal = 4.dp, vertical = 2.dp), 12, 450, p.dim)
@@ -663,8 +712,8 @@ private fun PartView(n: UiPart, inside: Boolean = false) {
                             .padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        G("Plus", Color.Black)
-                        Txt(" Add device", color = Color.Black)
+                        G("Plus", p.heroStart)
+                        Txt(" Add device", color = p.heroStart)
                     }
                 }
             }
@@ -730,7 +779,7 @@ private fun PartView(n: UiPart, inside: Boolean = false) {
                     Modifier.padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    G(n.icon, s.tint(n.tone))
+                    G(n.icon, s.tint(n.tone, n.icon))
                     Txt(n.title, size = 19, weight = 650)
                     Txt(n.detail, size = 12, weight = 440, color = p.dim)
                 }
@@ -742,7 +791,8 @@ private fun PartView(n: UiPart, inside: Boolean = false) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 n.title.split('|').forEachIndexed { j, t ->
-                    G(if (j == 0) "Sunset" else "Sunrise", p.dim, 16)
+                    if (j == 0) G("Sunset", s.tint("", "Sunset"), 16)
+                    else G("Sunrise", s.tint("", "Sunrise"), 16)
                     Txt(t, Modifier.weight(1f), 12, 450, p.dim)
                 }
             }
@@ -828,7 +878,7 @@ private fun PartView(n: UiPart, inside: Boolean = false) {
                                     Modifier.size(36.dp)
                                         .then(
                                             if (n.value == hex)
-                                                Modifier.border(2.dp, s.tint("mint"), CircleShape)
+                                                Modifier.border(2.dp, p.accent, CircleShape)
                                             else Modifier
                                         )
                                         .padding(4.dp)

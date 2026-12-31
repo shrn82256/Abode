@@ -7,21 +7,14 @@ import abode.home.Control as Tile
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import java.math.BigDecimal
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private fun Control.route(scope: String) = "$scope/$key"
 
-private fun String.lampKey() = "$this/group/flower/lights"
-
-private fun roomIcon(name: String) =
-    when {
-        name.contains("kitchen", true) -> D.abode_ui_cooking_pot
-        name.contains("bed", true) -> D.abode_ui_bed_double
-        name.contains("living", true) -> D.abode_ui_sofa
-        else -> D.abode_ui_house
-    }
+private fun String.lampKey() = "$this/$FLOWER"
 
 internal fun chartSamples(input: List<Float?>): List<Float?> {
     if (input.isEmpty()) return emptyList()
@@ -46,6 +39,7 @@ internal fun mapHome(
     rules: List<Rule>,
     now: Long,
     today: LocalDate,
+    zone: ZoneId,
     demo: Boolean,
     demoBars: List<Float?>,
 ): HomeView {
@@ -53,29 +47,39 @@ internal fun mapHome(
     val all = controls.filter { filter.isEmpty() || it.room == filter }
     val shown = all.filterNot { it.hidden }
     val loads = shown.filter { it.heating }
-    val keys = loads.map { it.key }
+    val meters = shown.filter { it.metered }
+    val keys = meters.map { it.key }
     fun relay(c: Control) =
         when {
             c.key in pending -> Relay.PENDING
             !c.online -> Relay.OFFLINE
-            c.current(now) == true -> Relay.ON
-            c.current(now) == false -> Relay.OFF
+            c.current == true -> Relay.ON
+            c.current == false -> Relay.OFF
             else -> Relay.UNKNOWN
         }
-    fun tile(c: Control, detail: String = "", icon: Int = D.abode_ui_plug) =
-        Tile(
+    fun tile(c: Control, detail: String = "", warning: String = ""): Tile {
+        val look = prefs.look(c)
+        return Tile(
             c.route(s.scope),
             c.title,
             relay(c),
             detail,
-            icon,
+            look.res,
             c.schema[c.relay]?.writable == true,
             listOf(c.board, c.title).filter { it.isNotBlank() }.joinToString(" "),
+            c.current == true,
+            look.tone,
+            look.custom,
+            warning,
         )
-    val energy = history.coverage(keys, listOf(today))
-    val power = total(loads.map { it.metric("cur_power", now) })
+    }
+    val midnight = today.atStartOfDay(zone).toInstant().toEpochMilli()
+    fun used(c: Control) =
+        history.coverage(listOf(c.key), listOf(today)).kWh
+            ?: BigDecimal.ZERO.takeIf { c.unusedSince(midnight) }
+    val energy = total(meters.map(::used))
     val bars =
-        if (demo && filter.isBlank() && loads.size == 3) demoBars
+        if (demo && filter.isBlank() && meters.size == 3) demoBars
         else
             chartSamples(
                 Range.MONTH.days(today).map { day ->
@@ -105,6 +109,7 @@ internal fun mapHome(
                     )
                 else emptyList()
             val level = grouped.map { it.brightness }.distinct().singleOrNull()
+            val look = prefs.groupLook(FLOWER)
             add(
                 Lamp(
                     Tile(
@@ -112,7 +117,10 @@ internal fun mapHome(
                         "Flower Lamp",
                         state,
                         lampSummary(grouped, now),
+                        look.res,
+                        tone = look.tone,
                         writable = grouped.any { it.schema[it.relay]?.writable == true },
+                        on = grouped.any { it.current == true },
                     ),
                     level,
                     presets,
@@ -123,39 +131,27 @@ internal fun mapHome(
             .filter { it.kind == Kind.LAMP && it !in grouped }
             .forEach { add(Lamp(tile(it, it.status(now)), it.brightness, emptyList())) }
     }
-    val unknown = shown.count { it.current(now) == null }
+    val unknown = shown.count { it.current == null }
     return HomeView(
         s.name,
         (if (demo) "Demo" else "Cloud") +
             " · " +
-            shown.count { it.current(now) == true } +
+            shown.count { it.current == true } +
             " controls on" +
             if (unknown == 0) "" else " · $unknown unknown",
-        energy.kWh?.takeIf { energy.complete }?.display() ?: "—",
-        if (!energy.complete) "Incomplete history"
-        else if (power.complete) watts(power.kWh) + " now" else "Power unavailable",
+        energy.kWh?.display() ?: "—",
+        powerLine(
+            meters.map(::used),
+            meters.map { it.metric("cur_power", now) },
+        ),
         bars,
         loads.map { c ->
-            val kwh = history.coverage(listOf(c.key), listOf(today)).kWh
-            val line =
-                if (c.discrepancy(now)) "Conflicting power report"
-                else
-                    watts(c.metric("cur_power", now)) +
-                        " · " +
-                        (kwh?.display()?.plus(" kWh") ?: "No history")
-            tile(
-                c,
-                line,
-                when {
-                    c.title.contains("bath", true) -> D.abode_ui_shower_head
-                    c.title.contains("heater", true) -> D.abode_ui_heater
-                    else -> D.abode_ui_droplets
-                },
-            )
+            tile(c, warning = if (c.discrepancy(now)) "Conflicting power report" else "")
         },
         all.filter { it.kind == Kind.BOARD }
             .groupBy { it.device }
             .map { (id, channels) ->
+                val look = prefs.deviceLook(channels.first())
                 val name =
                     channels.first().board.ifBlank {
                         channels.first().room.ifBlank { "Switchboard" }
@@ -163,9 +159,10 @@ internal fun mapHome(
                 Board(
                     "${s.scope}/$id",
                     name,
-                    roomIcon(name),
+                    look.res,
                     channels.filterNot { it.hidden }.map { tile(it) },
-                    name.contains("kitchen", true),
+                    prefs["whole:$id"] == "true",
+                    look.tone,
                 )
             },
         all.count { it.hidden && it.kind == Kind.BOARD },
@@ -196,6 +193,7 @@ internal fun mapHome(
                 )
             },
         prefs["view"] == "List",
+        meters.isNotEmpty(),
     )
 }
 
@@ -271,7 +269,7 @@ fun Dashboard() {
                 SetupRoom(
                     id.toString(),
                     name,
-                    m.prefs["roomIcon:$id"]?.let(::glyphId) ?: roomIcon(name),
+                    glyphId(m.prefs["roomIcon:$id"] ?: roomGlyph(name)),
                 )
             }
         AbodeFirstRun(
@@ -303,6 +301,7 @@ fun Dashboard() {
             m.rules,
             m.now,
             m.today,
+            m.zone,
             m.demo,
             m.api.demoBars,
         )
@@ -319,6 +318,13 @@ fun Dashboard() {
                     visible
                         .firstOrNull { "${s.scope}/${it.device}" == action.id }
                         ?.let { open("Device", it.key) }
+                is HomeAction.BoardPower ->
+                    m.board(
+                        visible.filter {
+                            it.kind == Kind.BOARD && "${s.scope}/${it.device}" == action.id
+                        },
+                        action.desiredOn,
+                    )
                 HomeAction.Refresh -> m.refresh()
                 HomeAction.Energy -> open("Energy", "")
                 HomeAction.Add -> open("Add", "")
@@ -328,15 +334,13 @@ fun Dashboard() {
                         targets[action.id]?.let {
                             open(if (it.kind == Kind.LAMP) "Lamp" else "Device", it.key)
                         }
+                is HomeAction.Icon -> targets[action.id]?.let { open("Icon", it.key) }
                 is HomeAction.Schedule -> targets[action.id]?.let { open("Schedule", it.key) }
                 is HomeAction.Power ->
                     if (action.id == s.scope.lampKey())
                         m.group(group, IntentValue(action.desiredOn))
                     else
-                        targets[action.id]?.let {
-                            if (action.desiredOn && it.kind == Kind.PLUG) open("Confirm", it.key)
-                            else m.send(it, IntentValue(action.desiredOn))
-                        }
+                        targets[action.id]?.let { m.send(it, IntentValue(action.desiredOn)) }
                 is HomeAction.Level ->
                     if (action.id == s.scope.lampKey())
                         m.group(
